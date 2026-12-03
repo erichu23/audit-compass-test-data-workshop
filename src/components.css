@@ -749,6 +749,8 @@ body .statement-sticky-clone-table thead th.ba-filtered .ba-filter-btn::before{
 .report-document .report-toc>p{font-size:15px;margin:12px 0}
 .report-document .report-toc li{font-size:14px;line-height:1.8;padding-top:6px;padding-bottom:6px}
 .report-document .report-toc .toc-chapter{margin-top:8px}
+.report-v2-document .report-toc h2{font-size:24px}
+.report-v2-document .report-toc li{font-size:13px;padding-block:4px;line-height:1.6}
 @media print{.report-sheet-footer>span:first-child{display:none}}
 
 /* Fill the cover data-range cell and align its three columns. */
@@ -1024,6 +1026,7 @@ body #content table thead th.ba-filtered .ba-filter-btn::before{background-image
 .report-sheet .report-counterparty-summary .report-stacked svg{max-width:460px}
 .report-sheet .report-counterparty-summary .report-table tbody td[rowspan]{background:#f5f8fc;font-weight:600}
 .report-sheet .report-counterparty-ranking .report-table{margin-top:0}
+.report-v2-document .report-uniform-rank-table :is(th,td){padding:4px 6px;font-size:11px;line-height:1.35}
 
 .report-scope-v2.report-known-related-summary .report-scope-value{margin-top:24px}
 .report-scope-v2.report-known-related-summary .report-scope-reference{margin-bottom:22px}
@@ -1040,7 +1043,7 @@ body #content table thead th.ba-filtered .ba-filter-btn::before{background-image
 .report-document .report-compliance-card .report-scope-value{margin-top:8px;color:#172438;font-size:16px;font-weight:700}
 
 
-.report-v2-document .report-cover-status tbody td:last-child{white-space:normal;text-align:left}
+.report-v2-document .report-cover-status tbody .report-cover-explanation{white-space:normal;text-align:left}
 .report-v2-document .report-section-hint{margin:0 0 7px;color:#536681;font-size:12px;line-height:1.45}
 .report-v2-document .report-concentration-hint{margin:5px 0 0;color:#c00000}
 .report-v2-document #report-executive-summary>h2{color:#193a62;margin:4px 0 3px}
@@ -1057,7 +1060,7 @@ body #content table thead th.ba-filtered .ba-filter-btn::before{background-image
 .report-v2-document .report-executive-out,.report-v2-document .report-executive-condition,.report-v2-document .report-executive-highlight{color:#536681}
 .report-v2-document .report-executive-flow,.report-v2-document .report-executive-highlight,.report-v2-document .report-executive-condition{font-size:11px;line-height:1.55}
 .report-v2-document .report-executive-origin{color:#264a72;font-weight:700}
-.report-v2-document .report-executive-card .report-executive-condition{margin:5px 0}
+.report-v2-document .report-executive-label .report-executive-condition{font-weight:400}
 .report-v2-document .report-executive-result{margin:3px 0 5px;padding:4px 6px;border-left:2px solid #bd7180;background:#fff}
 .report-v2-document .report-executive-representative{font-size:11px;font-weight:700;color:#193a62;overflow-wrap:anywhere}
 .report-v2-document .report-executive-link{align-self:flex-start;margin-top:auto;color:#24569e;font-size:11px;font-weight:600}
@@ -1091,6 +1094,8 @@ body #content table thead th.ba-filtered .ba-filter-btn::before{background-image
 .report-v2-document .report-compliance-flows strong:not(.report-executive-in){color:#172438}
 
 .report-v2-document #report-large-entity{margin-top:14px}
+.report-v2-document #report-large-entity>h3{margin:0 0 5px;font-size:16px;font-weight:700}
+.report-v2-document .report-subhead.report-concentration-table-title{margin:8px 0 5px;font-size:12px}
 
 .report-v2-document .report-concentration-overview{margin:0 0 8px}
 .report-v2-document .report-concentration-overview .report-table{margin:0}

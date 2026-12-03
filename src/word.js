@@ -21,20 +21,25 @@ function legendHex(value){
  else if(/^rgb/i.test(color)&&parts.length>=3)rgb=parts.slice(0,3);
  return rgb?rgb.map(v=>Math.max(0,Math.min(255,Math.round(v))).toString(16).padStart(2,'0')).join('').toUpperCase():theme.heading;
 }
-function cachedPageReference(entry){
+const tocEntrySize=wordV2=>wordV2?21:24;
+const tocEntrySpacing=(level,wordV2)=>wordV2
+ ?{before:level===1?45:0,after:45,line:260}
+ :{before:level===1?100:0,after:120,line:320};
+function cachedPageReference(entry,size){
  // Keep a visible baseline page while Word recalculates its final layout.
  const field=new D.XmlComponent('w:fldSimple');
  class PageAttrs extends D.XmlAttributeComponent {
   constructor(){super({instruction:' PAGEREF '+entry.href+' \\h ',dirty:true});this.xmlKeys={instruction:'w:instr',dirty:'w:dirty'};}
  }
  field.root.push(new PageAttrs());
- field.root.push(new D.TextRun({text:String(entry.page),font,size:24,color:theme.ink}));
+ field.root.push(new D.TextRun({text:String(entry.page),font,size,color:theme.ink}));
  return field;
 }
 function wordContents(compact=false){
+ const size=tocEntrySize(compact);
  const entries=reportTocEntries.map(entry=>new D.Paragraph({
-  style:'TOC'+entry.level,...(compact?{spacing:{before:entry.level===1?60:0,after:70,line:285}}:{}),tabStops:[{type:D.TabStopType.RIGHT,position:pageWidth,leader:D.LeaderType.DOT}],
-  children:[new D.InternalHyperlink({anchor:entry.href,children:headingTextRuns(entry.title,{size:24,bold:entry.level===1,color:theme.ink},compact&&entry.title.startsWith('2.3 '))}),new D.TextRun({text:'\t',font}),cachedPageReference(entry)]
+  style:'TOC'+entry.level,...(compact?{snapToGrid:false,spacing:tocEntrySpacing(entry.level,true)}:{}),tabStops:[{type:D.TabStopType.RIGHT,position:pageWidth,leader:D.LeaderType.DOT}],
+  children:[new D.InternalHyperlink({anchor:entry.href,children:headingTextRuns(entry.title,{size,bold:entry.level===1,color:theme.ink},compact&&entry.title.startsWith('2.3 '))}),new D.TextRun({text:'\t',font}),cachedPageReference(entry,size)]
  }));
  return new ReportTableOfContents('报告目录',{hyperlink:true,headingStyleRange:'1-3',contentChildren:entries,beginDirty:true});
 }
@@ -98,7 +103,7 @@ async function paneRow(children,sizes,context,{padding,side=75,fill,cantSplit,sp
   children:await blocks(node,Math.max(200,sizes[i]-side*2),context)
  })))});
 }
-async function grid(children,width,weights,{natureGroup=false,compactOverview=false,wordV2=false,sectionFit,statRule=false,natureIndex=false}={}){
+async function grid(children,width,weights,{natureGroup=false,compactOverview=false,wordV2=false,sectionFit,detailLayout,statRule=false,natureIndex=false}={}){
  const sum=weights.reduce((a,b)=>a+b,0),sizes=weights.map(n=>Math.floor(width*n/sum));
  if(natureIndex)sizes[sizes.length-1]+=width-sizes.reduce((total,size)=>total+size,0);
  const padding=natureIndex?95:natureGroup||compactOverview?30:65;
@@ -107,7 +112,7 @@ async function grid(children,width,weights,{natureGroup=false,compactOverview=fa
   layout:D.TableLayoutType.FIXED,width:{size:width,type:D.WidthType.DXA},columnWidths:sizes,
   alignment:natureIndex?D.AlignmentType.CENTER:undefined,
   borders:statRule?{...borders,top:statTopBorder}:borders,
-  rows:[await paneRow(children,sizes,{natureGroup,compactOverview,wordV2,sectionFit},{
+  rows:[await paneRow(children,sizes,{natureGroup,compactOverview,wordV2,sectionFit,detailLayout},{
    padding,side,fill:natureIndex?'F3F7FC':undefined,cantSplit:natureIndex||natureGroup||compactOverview
   })]
  });
@@ -178,13 +183,13 @@ function coverHeadingBlocks(width,heading,spacing){
 }
 // Give company names and account numbers enough width for the top-20 detail pages.
 const largeDetailWidths=[24,78,83,71,83,83,55,46,30,57,57,44,74].map(n=>n/785);
-const v2LargeDetailWidths=[24,96,84,54,105,84,49,42,29,56,56,38,68].map(n=>n/785);
+const v2LargeDetailWidths=[22,86,75,54,90,40,41,84,48,40,26,52,52,35,40].map(n=>n/785);
 const v2CounterpartyWidths=[27,178,62,73,43,48,39,45,48,39,45,49,43,46].map(n=>n/785);
-const v2ThirdPartyRankWidths=[23,143,51,48,29,41,32,39,41,32,39,41,33,39,52,36,56].map(n=>n/775);
+const v2ThirdPartyRankWidths=[23,135,47,44,29,41,30,51,41,30,51,41,30,52,49,35,46].map(n=>n/775);
 const sectionRankColumnWeights={
  '排名':27,'对手方名称':120,'客商分类':76,'关联关系':86,'黑名单':48,'个人类型':53,
  '诉讼案件数量':54,'行政处罚数量':54,'失信被执行人':53,'经营天数':45,'所属行业':72,
- '注册资本':61,'社保人数':44,'交易总额（百万）':76,'交易笔数（笔）':76,'交易占比（%）':76,'未识别客商关系':60,'收支重合':51,'说明':43
+ '注册资本（万元）':61,'社保人数':44,'成立日期':61,'交易总额（百万）':76,'交易笔数（笔）':76,'交易占比（%）':76,'未识别客商关系':60,'收支重合':51,'说明':43
 };
 function sectionRankWidths(header,complianceRanks){
  const weights=[...header.cells].map(cell=>{
@@ -213,19 +218,23 @@ async function table(node,width,context){
  const counterpartyRanks=node.classList.contains('report-counterparty-rank-table');
  const relatedRanks=context.wordV2&&!!node.closest('.report-related-ranking');
  const directionPage=context.sectionFit==='counterparties';
- const denseRanks=directionPage&&counterpartyRanks&&rows.filter(row=>text(row.cells[1]).length>24).length>=8;
+ const directionSummary=directionPage&&!counterpartyRanks;
+ const groupedDirectionRanks=directionPage&&counterpartyRanks&&!!node.querySelector('.report-category-band');
  const sectionRanks=node.classList.contains('report-section-rank-table');
+ const matchedRankRows=node.classList.contains('report-uniform-rank-table');
+ const denseRanks=matchedRankRows&&rows.filter(row=>text(row.cells[1]).length>24).length>=8;
  const complianceRanks=sectionRanks&&context.sectionFit==='compliance-checks';
  const compactRows=largeDetail||counterpartyRanks||sectionRanks;
- const concentrationTable=context.sectionFit==='concentration'&&node.classList.contains('report-concentration');
+ const concentrationTable=(context.sectionFit==='concentration'||context.sectionFit==='third-party-concentration')&&node.classList.contains('report-concentration');
  const concentrationOverview=!!node.closest('.report-concentration-overview');
+ const concentrationEntitySummary=context.sectionFit==='concentration'&&rows.length<=15;
  const peoplePage=context.sectionFit==='people';
  const peopleSummary=peoplePage&&!sectionRanks;
  const peopleRanks=peoplePage&&sectionRanks;
  const rowPadding=cover
   ?(node.classList.contains('report-cover-status')?context.coverSpacing.status:context.coverSpacing.table)
-  :registryResults?24:narrowDistribution?18:detailLayout?detailLayout.padding:concentrationOverview?15:concentrationTable?16:peopleSummary?44:directionPage?16:complianceRanks?17:peopleRanks?19:relatedRanks?22:context.sectionFit==='features'?48:context.sectionFit?30:compactRows?23:context?.natureGroup?85:context.compactOverview?27:45;
- const sidePadding=cover?coverSidePadding:narrowDistribution?10:directionPage||relatedRanks||overviewDistribution?30:55;
+  :registryResults?24:narrowDistribution?18:detailLayout?detailLayout.padding:concentrationEntitySummary?55:concentrationOverview?15:concentrationTable?16:peopleSummary?44:directionSummary?10:groupedDirectionRanks?13:directionPage||matchedRankRows?16:complianceRanks?17:peopleRanks?19:relatedRanks?22:context.sectionFit==='features'?48:context.sectionFit?30:compactRows?23:context?.natureGroup?85:context.compactOverview?27:45;
+ const sidePadding=cover?coverSidePadding:narrowDistribution?10:directionPage||matchedRankRows||relatedRanks||overviewDistribution?30:55;
  const coverFrame=cover&&node.classList.contains('report-cover-grid');
  const natureRowSpan=node.closest('.report-counterparty-summary')&&Number(node.tBodies[0]?.rows[0]?.cells[0]?.rowSpan)>1
   ?node.tBodies[0].rows[0].cells[0].rowSpan:0;
@@ -266,7 +275,7 @@ async function table(node,width,context){
       children:await blocks(cell,tableWidth-370,context)
      });
     }
-    const cellFontSize=peopleSummary?16:peoplePage||concentrationTable||concentrationOverview||relatedRanks||directionPage?(denseRanks&&i===1&&!header?13:14):narrowDistribution?(header?12:14):overviewDistribution&&header?14:registryResults?15:detailLayout?detailLayout.fontSize:undefined;
+    const cellFontSize=peopleSummary||concentrationEntitySummary?16:peoplePage||concentrationTable||concentrationOverview||relatedRanks||directionPage||matchedRankRows?(denseRanks&&i===1&&!header?13:14):narrowDistribution?(header?12:14):overviewDistribution&&header?14:registryResults?15:detailLayout?detailLayout.fontSize:undefined;
     const rowOffset=header&&headerStart&&row.sectionRowIndex===headerStart.sectionRowIndex+1&&spanWidths
      ?[...headerStart.cells].findIndex(cell=>cell.rowSpan===1)
      :natureRowSpan&&row.parentElement.tagName==='TBODY'&&row.sectionRowIndex%natureRowSpan!==0?1:0;
@@ -292,7 +301,7 @@ async function table(node,width,context){
      shading:muted?{fill:'F1F2F4'}:status?{fill:status.fill}:categoryBand?{fill:'F1F5F9'}:header||total||flowLabel?{fill:header?theme.fill:theme.total}:narrowDistribution&&rowIndex%2===0?{fill:'F6F9FD'}:undefined,
      children:await blocks(cell,Math.max(200,cellWidth-120),{
       cell:true,wordV2:context?.wordV2,coverSpacing:context?.coverSpacing,compactRows,compactOverview:context.compactOverview,
-      registryResults,narrowDistribution,detailLayout,sectionFit:context.sectionFit,cellLine:peopleSummary?235:peopleRanks?185:relatedRanks?210:complianceRanks?176:denseRanks?181:undefined,rangeText,cellFontSize,characterSpacing:narrowDistribution&&header?-8:undefined,
+      registryResults,narrowDistribution,detailLayout,sectionFit:context.sectionFit,cellLine:peopleSummary?235:peopleRanks?185:relatedRanks?210:complianceRanks?176:concentrationEntitySummary?235:directionSummary?160:groupedDirectionRanks?183:matchedRankRows?190:undefined,rangeText,cellFontSize,characterSpacing:narrowDistribution&&header?-8:undefined,
       largeDetail:largeDetail||sectionRanks,bold:header||total||categoryBand||flowTotal||!!status,color:muted?'6E7681':unidentified?'C00000':status?.text||(header||categoryBand?theme.heading:theme.ink),align
      })
     });
@@ -339,6 +348,10 @@ async function blocks(node,width,context={}){
    out.push(...await blocks(notes,width,context));
    continue;
   }
+  if(context.detailPageBreak==='notice'&&child.matches('.report-boundary-note')){
+   out.push(paragraph(text(child),{pageBreakBefore:true,snapToGrid:false,spacing:detailSpacing}));
+   continue;
+  }
   if(child.matches('.report-section-hint')){
    const priority=child.matches('.report-concentration-hint');
    out.push(paragraph(text(child),{size:16,color:priority?'C00000':theme.muted,snapToGrid:false,
@@ -355,27 +368,35 @@ async function blocks(node,width,context={}){
    out.push(paragraph('',{runs:[link],snapToGrid:false,spacing:{before:35,after:0,line:220,lineRule:D.LineRuleType.EXACT}}));
    continue;
   }
-  if(child.matches('.report-executive-flow,.report-executive-condition,.report-executive-metrics,.report-executive-highlight')){
+  if(child.matches('.report-executive-flow,.report-executive-metrics,.report-executive-highlight')){
    const metrics=child.classList.contains('report-executive-metrics');
-   const condition=child.classList.contains('report-executive-condition');
+   const inCompliance=!!child.closest('.report-compliance-summary');
    const color=child.classList.contains('report-executive-in')?theme.link:theme.muted;
    const runs=[...child.childNodes].map(node=>{
     const element=node.nodeType===1;
     const value=element&&node.matches('.report-executive-value');
     const red=element&&node.matches('.report-executive-flag,.report-executive-hit');
-    return new D.TextRun({text:node.textContent,font,size:value?28:condition||child.matches('.report-executive-highlight')?16:18,
+    return new D.TextRun({text:node.textContent,font,size:value?28:child.matches('.report-executive-highlight')?16:18,
      color:red?'9E2635':value?theme.navy:color,bold:element});
    });
    const result=child.closest('.report-executive-result');
-   const spacing={before:condition?40:result&&child===result.firstElementChild?50:0,after:metrics?44:16,line:metrics?350:238,lineRule:D.LineRuleType.EXACT};
+   const spacing={before:result&&child===result.firstElementChild?(inCompliance?20:50):0,after:metrics?(inCompliance?20:44):16,line:metrics?(inCompliance?300:350):inCompliance?205:238,lineRule:D.LineRuleType.EXACT};
    out.push(result?new D.Paragraph({children:runs,snapToGrid:false,spacing,shading:{fill:'FFFFFF'}}):paragraph('',{runs,snapToGrid:false,spacing}));
    continue;
   }
-  if(child.matches('.report-executive-intro,.report-executive-label,.report-executive-representative')){
-   const title=child.matches('.report-executive-label'),intro=child.matches('.report-executive-intro');
+  if(child.matches('.report-executive-label')){
+   const runs=[...child.children].map(part=>{
+    const condition=part.matches('.report-executive-condition');
+    return new D.TextRun({text:part.textContent,font,size:condition?16:21,bold:!condition,color:condition?theme.muted:theme.navy});
+   });
+   out.push(paragraph('',{runs,bookmark:child.hasAttribute('data-summary-target')?summaryBookmark(child.id):undefined,snapToGrid:false,spacing:{before:0,after:50,line:259,lineRule:D.LineRuleType.EXACT}}));
+   continue;
+  }
+  if(child.matches('.report-executive-intro,.report-executive-representative')){
+   const intro=child.matches('.report-executive-intro');
    const representative=child.classList.contains('report-executive-representative');
-   const color=intro?theme.muted:theme.navy,size=title?21:representative?17:18;
-   const spacing={before:0,after:intro?105:title?40:24,line:title?272:238,lineRule:D.LineRuleType.EXACT};
+   const color=intro?theme.muted:theme.navy,size=representative?17:18;
+   const spacing={before:0,after:intro?105:24,line:child.closest('.report-compliance-summary')?205:238,lineRule:D.LineRuleType.EXACT};
    out.push(representative?new D.Paragraph({children:[new D.TextRun({text:text(child),font,bold:true,color,size})],
     shading:{fill:'FFFFFF'},snapToGrid:false,spacing}):paragraph(text(child),{bold:!intro,color,size,snapToGrid:false,spacing}));
    continue;
@@ -390,7 +411,7 @@ async function blocks(node,width,context={}){
   }
   if(child.matches('.report-toc')){
    const title=context.wordV2?text(child.querySelector('h2')):'报告目录';
-   out.push(paragraph(title,{bold:true,color:theme.navy,size:context.wordV2?38:32,pageBreakBefore:context.frontPageBreak}));
+   out.push(paragraph(title,{bold:true,color:theme.navy,size:context.wordV2?36:32,pageBreakBefore:context.frontPageBreak}));
    if(context.wordV2){
     const accent=Math.floor(width*.12);
     const fillCells=[theme.accent,theme.fill].map((fill,i)=>new D.TableCell({
@@ -423,11 +444,11 @@ async function blocks(node,width,context={}){
     const color=emphasized?theme.accent:context.natureGroup?'000000':theme.heading,size=context.natureGroup?20:emphasized?22:16;
     out.push(paragraph(text(caption),{bold:true,color,size,runs:styledHeadingRuns(caption,{size,color}),bookmark:caption.hasAttribute('data-summary-target')?summaryBookmark(caption.id):undefined,spacing:context.natureGroup?{after:20,line:220}:undefined}));
    }
-   const chartLayout=child.matches('.report-concentration-chart')?{maxPlotHeight:context.sectionFit==='concentration'?126:245,legendWidth:680,
-    legendMarkerSize:context.sectionFit==='concentration'?9:5}
+   const chartLayout=child.matches('.report-concentration-chart')?{maxPlotHeight:context.sectionFit==='third-party-concentration'?205:context.sectionFit==='concentration'?126:245,legendWidth:680,
+    legendMarkerSize:context.sectionFit==='third-party-concentration'||context.sectionFit==='concentration'?9:5}
     :context.sectionFit==='features'?{maxPlotHeight:195}
     :context.sectionFit==='registry'?{maxPlotHeight:173}
-    :child.closest('.report-counterparty-summary')?{maxPlotHeight:context.sectionFit==='counterparties'?115:225}
+    :child.closest('.report-counterparty-summary')?{maxPlotHeight:context.sectionFit==='counterparties'?102:225}
     :child.closest('#report-registry')?{maxPlotHeight:157}
     :child.closest('#report-follow')?{maxPlotHeight:170}:undefined;
    out.push(await svgImage(child.querySelector('svg'),width,child.querySelector('.report-stack-legend,.report-legend'),chartLayout));
@@ -492,7 +513,7 @@ async function blocks(node,width,context={}){
     out.push(await executiveGrid(panes,width,context));
     continue;
    }
-   if(panes.length)out.push(await grid(panes,width,weights,{natureIndex,natureGroup:child.matches('.report-nature-cards,.report-nature-charts'),compactOverview:context.compactOverview,wordV2:context.wordV2,sectionFit:context.sectionFit,statRule:natureIndex||child.classList.contains('report-stat-rule')}));
+   if(panes.length)out.push(await grid(panes,width,weights,{natureIndex,natureGroup:child.matches('.report-nature-cards,.report-nature-charts'),compactOverview:context.compactOverview,wordV2:context.wordV2,sectionFit:context.sectionFit,detailLayout:child.matches('.report-appendix-panes')?context.detailLayout:undefined,statRule:natureIndex||child.classList.contains('report-stat-rule')}));
    if(natureIndex)out.push(paragraph('',{size:2,snapToGrid:false,spacing:{before:0,after:0,line:175,lineRule:D.LineRuleType.EXACT}}));
    continue;
   }
@@ -506,7 +527,7 @@ async function blocks(node,width,context={}){
   const spaciousCover=!!context.coverSpacing&&!!child.closest('#report-cover');
   if(/^h[1-4]$/.test(tag)){
    const toc=!!child.closest('.report-toc');
-   if(context.sectionFit==='concentration'&&child.matches('h4.report-subhead')){
+   if(child.matches('.report-concentration-table-title')){
     out.push(paragraph(text(child),{bold:true,color:theme.heading,size:18,snapToGrid:false,spacing:{before:54,after:38,line:215,lineRule:D.LineRuleType.EXACT}}));
     continue;
    }
@@ -525,7 +546,7 @@ async function blocks(node,width,context={}){
    const size=main?32:rankTitle?18:23;
    const runs=styledHeadingRuns(child,{size,color,bold:!rankTitle,noteSize:main?28:Math.floor(size*.82)});
    const compactHeading=context.detailLayout?.headingSpacing;
-   out.push(paragraph(text(child),{heading:child.textContent.includes('综合分析报告（年审适用）')?D.HeadingLevel.TITLE:level,bold:!rankTitle,color,size,runs,bookmark:headingBookmarks.get(child),snapToGrid:detailSpacing?false:undefined,spacing:rankTitle?{before:30,after:55,line:240}:detailSpacing?{...detailSpacing,line:main?440:320,...compactHeading}:spaciousCover?{before:60,after:145,line:290}:context.compactOverview?{before:0,after:30,line:240}:undefined}));
+   out.push(paragraph(text(child),{heading:child.textContent.includes('综合分析报告（年审适用）')?D.HeadingLevel.TITLE:level,bold:!rankTitle,color,size,runs,bookmark:headingBookmarks.get(child),pageBreakBefore:context.detailPageBreak==='heading'&&child.matches('.report-focus-heading')?true:undefined,snapToGrid:detailSpacing?false:undefined,spacing:rankTitle?{before:30,after:55,line:240}:detailSpacing?{...detailSpacing,line:main?440:320,...compactHeading}:spaciousCover?{before:60,after:145,line:290}:context.compactOverview?{before:0,after:30,line:240}:undefined}));
    if(toc)out.push(new D.Table({
     layout:D.TableLayoutType.FIXED,width:{size:width,type:D.WidthType.DXA},columnWidths:[Math.floor(width*.12),Math.ceil(width*.88)],
     borders:Object.fromEntries(Object.keys(borders).map(key=>[key,{style:D.BorderStyle.NONE,size:0,color:'FFFFFF'}])),
@@ -615,13 +636,6 @@ async function report(model,template=g.AuditReport){
  container.innerHTML=template.render(model,{allRows:true,forExport:true});
  const wordV2=template===g.AuditReportV2;
  if(wordV2){
-  const related=container.querySelector('#report-concentration');
-  const thirdParty=container.querySelector('.report-concentration-third-party');
-  if(related&&thirdParty){
-   const continuation=thirdParty.closest('.report-sheet');
-   related.append(thirdParty);
-   continuation.remove();
-  }
   for(const summary of container.querySelectorAll('.report-counterparty-summary')){
    const continuation=summary.closest('.report-sheet').nextElementSibling;
    const ranking=continuation?.querySelector('.report-counterparty-ranking');
@@ -647,7 +661,7 @@ async function report(model,template=g.AuditReport){
  pages.forEach(page=>{
   const front=page.dataset?.reportFront==='true'||!!page.querySelector?.('#report-cover,.report-toc');
   if(!front)bodyPage++;
-  page.querySelectorAll(wordV2?'.report-chapter,.report-section > h3,#report-accounts':'.report-chapter,.report-section > h3').forEach(node=>{
+  page.querySelectorAll(wordV2?'.report-chapter,.report-section > h3,#report-accounts,[data-report-toc-heading]':'.report-chapter,.report-section > h3').forEach(node=>{
   const target=node.parentElement.matches('.report-section[data-summary-target]')?node.parentElement.id:'';
   const id=target?summaryBookmark(target):'ReportHeading'+(reportTocEntries.length+1);headingBookmarks.set(node,id);
   const personScope=node.querySelector('.report-person-scope');
@@ -671,7 +685,8 @@ async function report(model,template=g.AuditReport){
  const detailLayouts=[
    ['#report-large-external',{rowHeight:205,padding:15,fontSize:14,line:173,headingSpacing:{before:70,after:42,line:275}}],
    ['#report-blank-memo',{rowHeight:184,padding:14,fontSize:14,line:170,headingSpacing:{before:65,after:32,line:275}}],
-   ['#report-scope-appendix',{rowHeight:205,padding:17,fontSize:14,line:180}]
+   ['#report-scope-appendix:has(.report-appendix-panes)',{rowHeight:173,padding:10,fontSize:14,line:158,headingSpacing:{before:30,after:45,line:270}}],
+   ['#report-scope-appendix',{rowHeight:197,padding:14,fontSize:14,line:169,headingSpacing:{before:30,after:45,line:270}}]
   ];
  const sections=[];let bodyStarted=false;
  for(const [pageIndex,page] of pages.entries()){
@@ -683,15 +698,18 @@ async function report(model,template=g.AuditReport){
   const detailLayout=wordV2?detailLayouts.find(([selector])=>page.querySelector(selector))?.[1]:undefined;
   const compactOverview=wordV2&&!!page.querySelector('#report-compliance-checks,#report-registry,#report-follow');
   const sectionFit=wordV2&&(page.querySelector('.report-counterparty-summary')?'counterparties':
-   ['features','concentration','compliance-checks','registry','people'].find(id=>page.querySelector('#report-'+id)));
+   ['features','concentration','third-party-concentration','compliance-checks','registry','people'].find(id=>page.querySelector('#report-'+id)));
   const boundedPage=detailLayout||coverSpacing||sectionFit;
-  const content=await blocks(page,pageWidth,{wordV2,coverSpacing,compactOverview,detailLayout,sectionFit,frontPageBreak});
-  if(frontPageBreak){
-   // Keep the unnumbered pages in one Word section with explicit page breaks.
+  const externalDetail=wordV2&&!!page.querySelector('#report-large-external');
+  const detailPageBreak=externalDetail&&(page.querySelector(':scope > .report-boundary-note')?'notice':'heading');
+  const content=await blocks(page,pageWidth,{wordV2,coverSpacing,compactOverview,detailLayout,sectionFit,frontPageBreak,detailPageBreak});
+  if(frontPageBreak||externalDetail){
+   // Keep pages with the same margins and numbering in one section.
    sections.at(-1).children.push(...content);
    continue;
   }
-  if(!isV2Toc&&!(coverSpacing&&pages[pageIndex+1]?.dataset.reportFront==='true'))content.push(new D.Paragraph({spacing:{before:0,after:0,line:20,...(boundedPage?{lineRule:D.LineRuleType.EXACT}:{})},snapToGrid:boundedPage?false:undefined,children:[new D.TextRun({text:'',size:2})]}));
+  const nextExternalDetail=wordV2&&!!pages[pageIndex+1]?.querySelector('#report-large-external');
+  if(!isV2Toc&&!nextExternalDetail&&!(coverSpacing&&pages[pageIndex+1]?.dataset.reportFront==='true'))content.push(new D.Paragraph({spacing:{before:0,after:0,line:20,...(boundedPage?{lineRule:D.LineRuleType.EXACT}:{})},snapToGrid:boundedPage?false:undefined,children:[new D.TextRun({text:'',size:2})]}));
   sections.push({
    properties:{type:D.SectionType.NEXT_PAGE,...(boundedPage?{grid:{type:D.DocumentGridType.DEFAULT}}:{}),page:{size:{width:11906,height:16838,orientation:D.PageOrientation.LANDSCAPE},pageNumbers:restart?{start:1}:{},margin:{top:coverSpacing?680:detailLayout||sectionFit?660:compactOverview?760:850,right:567,bottom:coverSpacing?650:detailLayout||sectionFit?660:compactOverview?760:850,left:567,header:300,footer:300}}},
    headers:{default:header},footers:{default:front?frontFooter:footer},children:content
@@ -699,7 +717,7 @@ async function report(model,template=g.AuditReport){
  }
  const wordDocument=new D.Document({
   features:{updateFields:true},creator:'Audit Compass',title:'综合分析报告（年审适用）',
-  styles:{default:{document:{run:{font,size:18},paragraph:{spacing:{after:65}}}},paragraphStyles:[{id:'TOC3',name:'toc 3',basedOn:'Normal',run:{font,size:24,color:theme.ink},paragraph:{indent:{left:480},spacing:{after:120,line:320}}},{id:'TOC1',name:'toc 1',basedOn:'Normal',run:{font,size:24,bold:true,color:theme.ink},paragraph:{spacing:{before:100,after:120,line:320}}},{id:'TOC2',name:'toc 2',basedOn:'Normal',run:{font,size:24,color:theme.ink},paragraph:{indent:{left:240},spacing:{after:120,line:320}}}]},
+  styles:{default:{document:{run:{font,size:18},paragraph:{spacing:{after:65}}}},paragraphStyles:[{id:'TOC3',name:'toc 3',basedOn:'Normal',run:{font,size:tocEntrySize(wordV2),color:theme.ink},paragraph:{indent:{left:480},spacing:tocEntrySpacing(3,wordV2)}},{id:'TOC1',name:'toc 1',basedOn:'Normal',run:{font,size:tocEntrySize(wordV2),bold:true,color:theme.ink},paragraph:{spacing:tocEntrySpacing(1,wordV2)}},{id:'TOC2',name:'toc 2',basedOn:'Normal',run:{font,size:tocEntrySize(wordV2),color:theme.ink},paragraph:{indent:{left:240},spacing:tocEntrySpacing(2,wordV2)}}]},
   sections
  });
  return D.Packer.toBlob(wordDocument);

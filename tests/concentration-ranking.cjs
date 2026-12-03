@@ -47,7 +47,7 @@ for(const direction of ['流入','流出'])for(const [i,cat] of ['客户','供�
   }
  }
  const trendColumn=1+i*2+(direction==='流出'?1:0);
- assert(Math.abs(trend.rows.reduce((sum,r)=>sum+r[trendColumn],0)-total)<1e-12);
+ assert(Math.abs(trend.rows.reduce((sum,r)=>sum+r[trendColumn],0)-matching.filter(r=>r[4]==='第三方').reduce((sum,r)=>sum+r[5],0))<1e-12);
 }
 assert.equal(JSON.stringify(d),before);
 console.log('PASS: V2 excludes blank names in trends, ranks and denominators, then splits the same ranks into separate tables');

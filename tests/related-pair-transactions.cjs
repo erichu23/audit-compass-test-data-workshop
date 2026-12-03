@@ -19,3 +19,12 @@ d[K.related].rows.push(['乙','甲','被审计单位'],['甲','乙','被审计�
 v2=v2Related();
 assert.deepEqual([v2.relationStats.masterPairs,v2.relationStats.addedPairs,v2.relationStats.effectivePairs],[27,0,27]);
 console.log('PASS: V2 adds only missing directional audited-entity pairs');
+
+d[K.related].rows.push(['乙',' 交易企业25 ','实际控制人'],['乙','   ','监事']);
+const deduped=AuditReportV2.compute(d,{from:'2025-01-01',to:'2025-12-31'});
+const relatedOnly=AuditReportV2.selectSections(deduped,['related']);
+assert.equal(relatedOnly.sections[0].relationStats.masterNames,27);
+assert.equal(relatedOnly.sections[0].relationStats.masterPairs,28);
+const expected='<p class="report-scope-label">已上传关联方主档中关联方个数</p><p class="report-scope-value">27个</p>';
+for(const forExport of [false,true])assert(AuditReportV2.render(relatedOnly,{forExport}).includes(expected));
+console.log('PASS: V2 displays unique uploaded related-party names, excluding blank names and trimming whitespace');

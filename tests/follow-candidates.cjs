@@ -13,16 +13,21 @@ const html=AuditReport.render(AuditReport.selectSections(m,['follow']),{allRows:
 console.log('PASS: one-way ratio zero in first band, blank names/null/spaces aggregated with all counts; zero-only/internal excluded from overlap, pair-matched flows excluded before unknown aggregation, independent filters, boundary 20%, raw rows unchanged, exported descriptions');
 vm.runInThisContext(fs.readFileSync('src/report-v2.js','utf8'));
 const v2=AuditReportV2.compute(d,settings).sections.find(section=>section.id==='follow');
-assert.equal(v2.charts[0].rows[0][1],3);
-assert.deepEqual(v2.charts[1].rows[1].filter((_,i)=>i!==4&&i!==7),['5～<10百万',1,9,1,.037,37]);
+assert.deepEqual(v2.charts[0].rows[0].filter((_,i)=>i!==4&&i!==7),['<20%',2,1,1,2,1]);
+assert.deepEqual(v2.charts[1].rows[1].filter((_,i)=>i!==4&&i!==7),['5～<10百万',0,0,0,0,0]);
 const v2Unknown=v2.tables.find(t=>t.name==='未识别客商关系明细');
-assert.deepEqual(v2Unknown.rows.find(row=>row[0]==='【对手方为空】').slice(2,8),[9,1,.037,37,9.037,38]);
+const v2Overlap=v2.tables.find(t=>t.name==='收支重合明细');
+for(const table of [v2Unknown,v2Overlap,v2.tables.at(-1)])assert(!table.rows.flat().includes('【对手方为空】'));
+assert.equal(v2.tables[0].rows[0][1],4);
+assert.equal(v2.tables[0].rows[1][1],5);
+assert.equal(v2Unknown.rows.reduce((n,r)=>n+r[2],0),3);
+assert.equal(v2.tables[0].rows[1][4],2.4);
 assert.deepEqual(v2Unknown.rows.find(row=>row[0]==='部分匹配企业').slice(2,6),[1,1,.2,1]);
-assert.equal(v2Unknown.rows[0][0],'【对手方为空】');
+assert.equal(v2Unknown.rows[0][0],'单向付款企业');
 const representative=v2.tables[0].rows[1].at(-1);
-assert.equal(representative,'其中（非空对手方），单向付款企业交易总额最高，流入金额0.00百万元，流出金额2.00百万元。');
+assert.equal(representative,'其中，单向付款企业交易总额最高，流入金额0.00百万元，流出金额2.00百万元。');
 const blankOnly=AuditReportV2.compute(d,{...settings,criteria:{...settings.criteria,unknownAmount:3000000}}).sections.find(section=>section.id==='follow');
-assert.equal(blankOnly.tables[0].rows[1].at(-1),'本期无符合筛选条件且名称非空的对手方。');
+assert.equal(blankOnly.tables[0].rows[1].at(-1),'本期无符合筛选条件的对手方。');
 assert.equal(JSON.stringify(d),before);
 
 d[K.employee].rows=[['甲',null,'王小明'],['甲',null,' 王小明 '],['甲',null,'林小红'],['甲',null,'赵小亮'],['甲',null,'五字符员工'],['甲',null,' ']];
@@ -46,5 +51,79 @@ assert.equal(officer[5],.0003);
 assert.equal(other[5],.0002);
 assert(people.tables[1].rows.some(row=>row[0]==='赵小亮'&&row[1]==='其他个人'));
 assert(!people.tables[1].rows.some(row=>row[0]==='林小红'||row[0]==='五字符员工'));
-assert.equal(people.tables.at(-1).rows[0][1],'本类别总合计');
-console.log('PASS: V2 includes blank-name inflow and outflow in unknown merchants and assigns a name to one personal category');
+assert.equal(people.tables.at(-1).rows[0][1],'本类别合计');
+console.log('PASS: V2 excludes blank-name inflow and outflow from both follow-up sections and assigns a name to one personal category');
+
+function personalFlow(own,name,input,output,fields={}){
+ add(own,name,input,output);
+ Object.assign(d[K.flow].rows.at(-1),{20:'个人',...fields});
+}
+personalFlow('甲','阿尔贝托·陈',2000000,0,{23:'普通员工'});
+personalFlow('乙','阿尔贝托·陈',0,3000000);
+personalFlow('甲','林大成',1000000,0);
+personalFlow('甲','陆经理',9000000,0,{23:'董事、总经理'});
+personalFlow('甲','周先生',9000000,0,{18:'董监高'});
+personalFlow('甲','刘小华',9000000,0);
+personalFlow('甲','钟晓',9000000,0,{20:'其他'});
+personalFlow('甲','董晓红',9000000,0,{5:'2024-12-31'});
+personalFlow('甲','乙',9000000,0);
+d[K.employee].rows.push(['甲',null,'沈先生','财务负责人']);
+personalFlow('甲','沈先生',9000000,0);
+const personalInput=JSON.stringify(d);
+const personalReport=AuditReportV2.compute(d,settings);
+const otherPeople=personalReport.sections.find(section=>section.id==='people');
+assert.deepEqual(otherPeople.overview,[2,3,2,3,1,6,3,2,1]);
+assert.deepEqual(otherPeople.overviewHighlight,{name:'阿尔贝托·陈',measure:5,inflow:2,outflow:3});
+assert(otherPeople.tables[1].rows.some(row=>row[0]==='钟晓'));
+assert(!otherPeople.tables[1].rows.some(row=>row[0]==='阿尔贝托·陈'));
+assert.equal(JSON.stringify(d),personalInput);
+console.log('PASS: executive other-person card matches typed personal flows, checks position and related-party roles, deduplicates and respects period');
+
+// Keep both rankings on their own eligible transaction sets.
+add('甲','示例保险公司',8000000,6000000);
+const internalEntity=E.blacklist.find(name=>name.length>4);
+d[K.company].rows.push([internalEntity]);
+const splitSettings={...settings,criteria:{overlapPercent:20,overlapAmount:0,unknownAmount:0},
+ registry:[{name:internalEntity,formed:'2024-10-01',insured:3,capital:10000,penalties:2,dishonest:'是'}]};
+const eligibleModel=AuditReportV2.compute(d,splitSettings);
+personalFlow('甲',' 乙 ',900000000,900000000);
+add('甲',' '+internalEntity+' ',900000000,900000000);
+add('甲','   ',900000000,900000000);
+const splitModel=AuditReportV2.compute(d,splitSettings);
+const focusIds=new Set(['compliance-checks','registry','people','follow']);
+const focusSections=model=>model.sections.filter(section=>focusIds.has(section.id));
+assert.deepEqual(focusSections(splitModel),focusSections(eligibleModel));
+const split=splitModel.sections.find(s=>s.id==='follow');
+const overlapTop=split.tables.find(t=>t.name==='收支重合前20大对手方');
+const unknownTop=split.tables.find(t=>t.name==='未识别客商关系前20大对手方');
+const turnoverIndex=unknownTop.headers.indexOf('交易总额（百万）');
+assert.equal(overlapTop.rows.find(r=>r[1]==='部分匹配企业')[turnoverIndex],41.2);
+assert.equal(unknownTop.rows.find(r=>r[1]==='部分匹配企业')[turnoverIndex],1.2);
+assert(!overlapTop.rows.some(r=>r[1]==='单向付款企业'));
+assert(unknownTop.rows.some(r=>r[1]==='单向付款企业'));
+for(const top of [overlapTop,unknownTop]){
+ assert(top.rows.some(r=>r[0]==='银行／基金／保险／理财／大学／社保／公积金／金库（1个）'&&r[turnoverIndex]===14));
+ assert(top.rows.some(r=>r[1]==='示例保险公司'));
+ assert(!top.rows.some(r=>['乙','【对手方为空】'].includes(r[1])));
+}
+const workbook=AuditReportV2.workbook(splitModel);
+assert(workbook[overlapTop.name]&&workbook[unknownTop.name]);
+assert.notEqual(split.overviewHighlights[1].name,'示例保险公司');
+assert.equal(split.overviewHighlights[1].measure,9.0002);
+assert.equal(split.overviewHighlights[0].name,'阿尔贝托·陈');
+assert.equal(split.overviewHighlights[0].measure,2/3);
+assert(split.tables[0].rows[0].at(-1).includes('75.00%，示例保险公司'));
+const onlyInstitutions=AuditReportV2.compute(d,{...splitSettings,criteria:{...splitSettings.criteria,overlapPercent:70}});
+const institutionOverlap=onlyInstitutions.sections.find(s=>s.id==='follow');
+assert.equal(institutionOverlap.overviewHighlights[0],null);
+assert.equal(institutionOverlap.overviewMetrics[0][0],1);
+assert(split.tables[0].rows[1].at(-1).includes('示例保险公司交易总额最高'));
+assert.equal(unknownTop.rows.find(r=>r[1]==='示例保险公司')[0],1);
+for(const label of ['理财','社保','公积金'])personalFlow('甲','示例'+label,50000000,50000000);
+const allKeywords=AuditReportV2.compute(d,splitSettings);
+const personalGroup=allKeywords.sections.find(s=>s.id==='people');
+assert.equal(personalGroup.overview[0],5); // two named people and three classified institutions
+assert.equal(personalGroup.overviewHighlight.name,'阿尔贝托·陈');
+const features=allKeywords.sections.find(s=>s.id==='features');
+assert(features.externalTop20.table.rows.some(r=>String(r[0]).startsWith('银行／基金／保险／理财／大学／社保／公积金／金库（4笔）')));
+console.log('PASS: 2.3.4 ranks the two populations independently, omits internal/empty names, and groups insurers with institutions');

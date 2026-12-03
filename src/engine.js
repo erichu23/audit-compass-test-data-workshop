@@ -55,7 +55,8 @@ const key=(...s)=>s.map(v=>String(v??'').trim()).join('\u001f');const day=s=>Str
 function rng(seed){let h=2166136261;for(const c of String(seed))h=Math.imul(h^c.charCodeAt(0),16777619);return()=>{h+=0x6D2B79F5;let t=h;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296;};}
 function dates(s,e){const a=[];for(let t=Date.parse(s+'T00:00:00Z');t<=Date.parse(e+'T00:00:00Z');t+=86400000)a.push(new Date(t).toISOString().slice(0,10));return a;}
 // The related-party template has no entity-type column. Recognize personal names with an explicit management relationship.
-const isRelatedOfficer=(name,role)=>/^(?:[\p{Script=Han}]{2,4}|[\p{Script=Han}]+(?:[·・][\p{Script=Han}]+)+)$/u.test(String(name??'').trim())&&/^(?:董事|监事|高管|高级管理人员|董监高|董事长|独立董事|执行董事|非执行董事|监事会主席|总经理|副总经理|财务负责人|董事会秘书)$/.test(String(role??'').trim());
+const isOfficerRole=role=>/^(?:董事|监事|高管|高级管理人员|董监高|董事长|独立董事|执行董事|非执行董事|监事会主席|总经理|副总经理|财务负责人|董事会秘书)$/.test(String(role??'').trim());
+const isRelatedOfficer=(name,role)=>/^(?:[\p{Script=Han}]{2,4}|[\p{Script=Han}]+(?:[·・][\p{Script=Han}]+)+)$/u.test(String(name??'').trim())&&isOfficerRole(role);
 function counterpartyCategories(d){
  const customers=new Set(d[KEYS.customer].rows.map(r=>String(r[2]??'').trim()).filter(Boolean));
  const suppliers=new Set(d[KEYS.supplier].rows.map(r=>String(r[2]??'').trim()).filter(Boolean));
@@ -519,5 +520,5 @@ function checksWorkbook(a){return{
 '每日趋势':{headers:['交易日期','流入金额','流出金额','流入笔数','流出笔数'],rows:a.daily},
 '月度趋势':{headers:['月份','流入金额','流出金额','流入笔数','流出笔数'],rows:a.monthly},
 '核验口径':{headers:['项目','说明'],rows:[['金额','金额折算为人民币后加总；逐笔折算保留两位小数。'],['折算汇率（CNY/原币）',Object.entries(typeof a.fx==='number'?{USD:a.fx}:a.fx).filter(([k])=>k!=='original').map(([k,v])=>k+' '+v).join('；')],['余额','账户余额取该期间最后一笔交易后等值人民币余额，不加总年度余额。'],['集中度','先按每个客商分类的对手方金额排名，再拆关联方/第三方。占比按该客商分类方向总金额。空白名称金额及笔数归入合计和其他，跳过排名。'],['内部交易','被审计单位之间往来从集中度、对手方前20剔除。'],['个人识别','按员工名单及简短姓名作测试标签，不替代真实个人识别。'],['余额断点','比较同账号上一笔余额＋本笔流入－流出；不验证每账号首笔期初。'],['资料性质','全部银行账户、人员关系和交易为测试资料，不表示真实企业事实。']]}};}
-g.AuditEngine={KEYS,counterpartyCategories,counterpartyRelationships,copy,rename,annotate,validate,generate,generationAccounts,addCompany,removeCompany,previewFlowRows,masterSamples,MASTER_GROUPS,ACCOUNT_GROUPS,companyCatalog,companyGroups,availableCompanyGroups,analysis,checksWorkbook,periods,accountList,randomCompanies,currencyCode,cents,money,isRelatedOfficer,DEFAULT_FX,rmbCents,convertRow,assertImportedRmb,blacklist:Object.freeze(blacklist)};
+g.AuditEngine={KEYS,counterpartyCategories,counterpartyRelationships,copy,rename,annotate,validate,generate,generationAccounts,addCompany,removeCompany,previewFlowRows,masterSamples,MASTER_GROUPS,ACCOUNT_GROUPS,companyCatalog,companyGroups,availableCompanyGroups,analysis,checksWorkbook,periods,accountList,randomCompanies,currencyCode,cents,money,isOfficerRole,isRelatedOfficer,DEFAULT_FX,rmbCents,convertRow,assertImportedRmb,blacklist:Object.freeze(blacklist)};
 })(globalThis);
