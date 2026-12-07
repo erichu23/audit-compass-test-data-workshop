@@ -25,6 +25,7 @@ const largeExternalScope='合并范围外（不包括对手方为空）';
 const largeDetailColumns=[2,3,4,5,15,14,6,7,8,9,10,11,12,13];
 const amount=v=>v/100000000;
 const capitalHeader='注册资本（万元）';
+const capitalCnyHeader='注册资本（折合人民币万元）';
 const capitalInWan=value=>typeof value==='number'?value/10000:value;
 const ratio=(a,b)=>b?a/b:0;
 const categories=['客户','供应商','客商一体','非客商'];
@@ -130,7 +131,7 @@ function scopeData(data,rows,own,from,to,cut){
  });
  return {sources,status};
 }
-const criteriaDefaults={daysMin:0,daysMax:365,insuredMax:50,capitalMinWan:0,capitalMaxWan:100,paidMin:20,paidMax:50,overlapAmount:0,overlapPercent:20,unknownAmount:0};
+const criteriaDefaults={daysMin:0,daysMax:365,insuredMax:50,capitalMinWan:0,capitalMaxWan:10,paidMin:20,paidMax:50,overlapAmount:0,overlapPercent:20,unknownAmount:0};
 const optionalFollowAmounts=new Set(['overlapAmount','unknownAmount']);
 const criteriaFields={
  registryDays:[['daysMin','经营天数下限'],['daysMax','经营天数上限']],
@@ -502,13 +503,18 @@ function compute(data,settings={}){
   }
   return [clean(record.name),profile];
  }));
+ const registryMetric=(profile,id)=>{
+  // The report treats a populated capital amount with no currency as CNY.
+  const source=id==='capital'&&profile&&!clean(profile.currency)?{...profile,currency:'CNY'}:profile;
+  return R.value(source,id,registryEnd,rates);
+ };
  const isPersonal=name=>isShortCounterpartyName(name)||knownPersonalNames.has(name);
  const registryIdentityHeaders=['成立日期','社保人数',capitalHeader];
  const registryIdentityFields=row=>{
   const profile=typeof row[0]==='number'&&!isPersonal(row[1])?profiles.get(row[1]):undefined;
-  return [profile?.formed??'',R.value(profile,'insured',registryEnd,rates)??'',capitalInWan(R.value(profile,'capital',registryEnd,rates))??''];
+  return [profile?.formed??'',R.value(profile,'insured',registryEnd,rates)??'',capitalInWan(registryMetric(profile,'capital'))??''];
  };
- const cpSection=section('counterparties','2.1 资金流水按交易对手方类型分析','剔除合并范围内往来。按对手方名称汇总；客商类型按本方单位＋对手方组合匹配；同一组合两表都有为客商一体，仅客户为客户，仅供应商为供应商，两表都没有为非客商。流入、流出前20大仅在名称未命中关联方主档的第三方中排名，同一名称只列一次，金额占比按第三方相应金额为分母；分类标签合并展示本期实际交易组合命中的类型，不把不同本方的客户和供应商身份自动合成客商一体；左侧分类表和柱图按本方单位＋对手方组合匹配客商主档；同一组合同时命中两表时，该组合流水交叉计入客户、供应商及客商一体。左侧关联性质仍按名称判断。本节流入、流出均剔除对手方名称为空的流水。');
+ const cpSection=section('counterparties','2.1 资金流水按交易对手方类型分析','剔除合并范围内往来。按对手方名称汇总；客商类型按本方单位＋对手方组合匹配；同一组合两表都有为客商一体，仅客户为客户，仅供应商为供应商，两表都没有为非客商。流入、流出前20大先将本期流水按本方单位＋对手方组合匹配关联方主档。对手方本期任一笔流水命中关联组合时，该对手方本期全部流水均不计入第三方清单及占比分母；本期完全未命中的对手方按名称汇总并排名；分类标签合并展示本期实际交易组合命中的类型，不把不同本方的客户和供应商身份自动合成客商一体；左侧分类表和柱图按本方单位＋对手方组合匹配客商主档；同一组合同时命中两表时，该组合流水交叉计入客户、供应商及客商一体。左侧关联性质仍按名称判断。本节流入、流出均剔除对手方名称为空的流水。');
  const cp=[...counterparties.values()];
  const cpForTypes=cp.filter(x=>x.named).map(x=>({...x,categories:new Set(categories.filter(c=>x.pairCategories.has(c)))}));
  const namedExternalTotals=totals(cpForTypes);
@@ -547,8 +553,7 @@ function compute(data,settings={}){
   const thirdParty={in:all.in-related.in,out:all.out-related.out,ins:all.ins-related.ins,outs:all.outs-related.outs};
   return [[cat,'第三方',...directions(thirdParty,namedExternalTotals)],['','关联方',...directions(related,namedExternalTotals)]];
  });
- const thirdParties=cpForTypes.filter(x=>x.relationships.size===0);
- const thirdPartyTotals=totals(thirdParties);
+ const thirdPartyTotals=totals(cpForTypes.filter(x=>x.relationships.size===0));
  const relatedPartyTotals=totals(cpForTypes.filter(x=>x.relationships.size>0));
  const natureTotals=[thirdPartyTotals,relatedPartyTotals];
  cpSection.categorySummaries=['流入','流出'].map((direction,i)=>{
@@ -573,12 +578,15 @@ function compute(data,settings={}){
  };
  const thirdPartyHeaders=cpHeaders.map(h=>thirdPartyShareHeaders[h]||h)
   .concat(registryIdentityHeaders);
+ const thirdParties=cpForTypes.filter(x=>isFocusCounterparty(x.name)&&!related.has(x.name))
+  .map(x=>({...x,relationships:new Set()}));
+ const rankingThirdPartyTotals=totals(thirdParties);
  for(const [dir,metric] of [['流入','in'],['流出','out']]){
   const ranked=sortBy(thirdParties.filter(x=>x[metric]>0),x=>x[metric]);
   const top20=ranked.slice(0,20);
   const other=[...ranked.slice(20),...thirdParties.filter(x=>x[metric]<=0)];
-  const summary=(label,items)=>rankingSummary(label,items,thirdPartyTotals);
-  const {rows,categoryBands}=rankGroups(top20,thirdPartyTotals);
+  const summary=(label,items)=>rankingSummary(label,items,rankingThirdPartyTotals);
+  const {rows,categoryBands}=rankGroups(top20,rankingThirdPartyTotals);
   const rankedRows=[summary('合计',thirdParties),...rows,summary('前20小计',top20),summary('其他',other)]
    .map(row=>[...row,...registryIdentityFields(row)]);
   table(cpSection,dir+'第三方前20大对手方',thirdPartyHeaders,rankedRows);
@@ -608,6 +616,9 @@ function compute(data,settings={}){
 
  const compliance=section('compliance-checks','2.3.1 交易对手方合规事项分析','汇总本期合并范围外对手方的黑名单、失信被执行人及行政处罚命中情况。失信和行政处罚按对手方全称关联企业工商档案。');
  const registrySection=section('registry','2.3.2 交易对手方工商信息分析','按对手方全称关联工商档案，只统计本期有交易的范围外企业。名称去掉首尾空格后不超过4个字符的非空对手方，以及识别为员工或董监高的对手方，即使有工商档案也不计入工商分类和工商合规指标。经营天数＝报告结束日期－导入的经营开始时间，按自然日日期差计算，不额外加一天；不读取导入原经营天数作为计算结果，不反推或修改经营开始时间，也不按经营结束时间截断。原经营天数仅保留供对照。经营日期独立于报告导出期间；所有区间统一包含下限、不包含上限，最后一档为大于等于最后分界值。经营时长按365天折算1年；恰好3年、100人和注册资本1百万分别归入最后一档。注册资本按人民币归档。工商区间图表仅统计对应字段有有效数值的本期范围外对手方，缺失或无效字段不参与该图的金额及占比计算。');
+ registrySection.note+=' 注册资本有值但币种为空时，按人民币核验；明确为外币且缺少可用汇率时不分档。';
+ const capitalBounds=R.boundsFor('capital',settings.registryBounds);
+ const capitalBands=R.intervalLabels(capitalBounds,'capital');
  const registryHitGroups=[];
  registrySection.overviewHighlights={};
  registrySection.overviewMetrics={};
@@ -654,15 +665,15 @@ function compute(data,settings={}){
   const labels=R.intervalLabels(bounds,id).slice(0,-1).map(x=>id==='paidRatio'?x.replace(/\d+(?:\.\d+)?/g,n=>n+'%'):x);
   const groups=labels.map(()=>[]);
   for(const x of enterprise){
-   const bucket=R.bucket(R.value(profiles.get(x.name),id,registryEnd,rates),bounds,id);
+   const bucket=R.bucket(registryMetric(profiles.get(x.name),id),bounds,id);
    if(bucket<groups.length)groups[bucket].push(x);
   }
-  const name=label+'区间（'+unit+'）';
+  const name=label+'区间（'+(id==='capital'?'百万':unit)+'）';
   stacked(registrySection,name,labels.map((l,i)=>[l,groups[i].length,totals(groups[i])]));
-  registrySection.charts.at(-1).boundaryNote='区间口径：'+labels.join('；')+'。每个有效数值只计入一档，缺失值不参与分布。'+(id==='days'?'1年按365天计算；经营天数＝工商计算截止日期－经营开始时间，不额外加一天。':id==='capital'?'按折算人民币的注册资本金额归档。':'');
+  registrySection.charts.at(-1).boundaryNote='区间口径：'+labels.join('；')+'。每个有效数值只计入一档，缺失值不参与分布。'+(id==='days'?'1年按365天计算；经营天数＝工商计算截止日期－经营开始时间，不额外加一天。':id==='capital'?'按折合人民币后的金额归档：100万元＝1百万元。注册资本有值但币种为空时按人民币核验；已明确币种的外币缺少可用汇率时不归档。':'');
   if(registryScreens[id]){
    const [predicate,description]=registryScreens[id];
-   const hits=enterprise.filter(x=>{const v=R.value(profiles.get(x.name),id,registryEnd,rates);return v!=null&&predicate(v);});
+   const hits=enterprise.filter(x=>{const v=registryMetric(profiles.get(x.name),id);return v!=null&&predicate(v);});
    if(['days','insured','capital'].includes(id)){
     registryHitGroups.push(hits);
     registrySection.overviewHighlights[id]=highestTurnoverHighlight(hits,{otherOnly:true});
@@ -675,7 +686,18 @@ function compute(data,settings={}){
   ['工商档案匹配',matched.length,amount(turnover(totals(matched))),'本期企业 '+enterprise.length+' 家，未匹配 '+(enterprise.length-matched.length)+' 家']
  ]);
  const fieldTable=R.table(matched.map(x=>{const profile=profiles.get(x.name);return {...profile,capital:capitalInWan(profile.capital),days:R.value(profile,'days',registryEnd,rates)};}),registryEnd,rates);
- table(registrySection,'本期工商匹配明细',[...fieldTable.headers.map(h=>h==='注册资本'?capitalHeader:h),'导入原经营天数','报告结束日期','按日期计算经营天数','计算值－原天数',...moneyHeaders],fieldTable.rows.map((r,i)=>{const profile=profiles.get(matched[i].name),days=R.value(profile,'days',registryEnd,rates),raw=registryValue(originalProfiles.get(matched[i].name)?.days);return [...r,raw??null,registryEnd,days,days!=null&&raw!=null&&String(raw).trim()!==''&&Number.isFinite(Number(raw))?days-Number(raw):null,...financial(matched[i])];}));
+ const fieldHeaders=fieldTable.headers.map(h=>h==='注册资本'?capitalHeader:h);
+ const capitalIndex=fieldHeaders.indexOf(capitalHeader)+1;
+ fieldHeaders.splice(capitalIndex,0,capitalCnyHeader,'注册资本分组（百万）');
+ const matchedRows=fieldTable.rows.map((r,i)=>{
+  const profile=profiles.get(matched[i].name),days=R.value(profile,'days',registryEnd,rates);
+  const raw=registryValue(originalProfiles.get(matched[i].name)?.days);
+  const capital=registryMetric(profile,'capital');
+  const fields=[...r];
+  fields.splice(capitalIndex,0,capitalInWan(capital),capitalBands[R.bucket(capital,capitalBounds,'capital')]);
+  return [...fields,raw??null,registryEnd,days,days!=null&&raw!=null&&String(raw).trim()!==''&&Number.isFinite(Number(raw))?days-Number(raw):null,...financial(matched[i])];
+ });
+ table(registrySection,'本期工商匹配明细',[...fieldHeaders,'导入原经营天数','报告结束日期','按日期计算经营天数','计算值－原天数',...moneyHeaders],matchedRows);
 
  const persons=section('people','2.3.3 交易对手方为个人或疑似个人的分析','合计包括所选期间合并范围外、对手方名称去掉首尾空格后非空且不超过4个字符的全部流水。金额和笔数逐笔分类，按本方单位＋姓名匹配员工主档，其次按关联方主档识别董监高，剩余流水归为其他个人。人数按姓名去重，依员工、董监高、其他个人的顺序归入一类。');
  const individuals=[...people.values()];
@@ -733,16 +755,17 @@ function compute(data,settings={}){
  function registryFields(name){
   if(isPersonal(name))return Array(6).fill('');
   const p=profiles.get(name);
-  return [p?.dishonest,p?.penalties,R.value(p,'days',registryEnd,rates),p?.industry,capitalInWan(R.value(p,'capital',registryEnd,rates)),p?.insured].map(x=>x??'');
+  return [p?.dishonest,p?.penalties,R.value(p,'days',registryEnd,rates),p?.industry,capitalInWan(registryMetric(p,'capital')),p?.insured].map(x=>x??'');
  }
- function sectionRanking(owner,title,candidates,columns){
+ function sectionRanking(owner,title,candidates,columns,selectedNames){
   const unique=new Map(candidates.map(item=>[item.name,item]));
   const ranked=sortBy([...unique.values()].map(item=>({...counterparties.get(item.name),...item})),turnover);
-  const top20=ranked.slice(0,20),remaining=ranked.slice(20);
+  const listedParties=selectedNames?ranked.filter(item=>selectedNames.has(item.name)):ranked.slice(0,20);
+  const remaining=selectedNames?ranked.filter(item=>!selectedNames.has(item.name)):ranked.slice(20);
   const categoryTotal=totals(ranked);
   const summary=(label,items)=>rankingSummary(label,items,categoryTotal);
-  const grouped=rankGroups(top20,categoryTotal);
-  const rows=[summary('本类别合计',ranked),...grouped.rows,summary('前20小计',top20),summary('其他',remaining)];
+  const grouped=rankGroups(listedParties,categoryTotal);
+  const rows=[summary('本类别合计',ranked),...grouped.rows,summary(selectedNames?'入选小计':'前20小计',listedParties),summary('其他',remaining)];
   const includeRegistryIdentity=owner.id==='follow';
   const listed=rows.map(row=>{
    const name=row[1],detail=typeof row[0]==='number';
@@ -756,14 +779,15 @@ function compute(data,settings={}){
  }
  sectionRanking(compliance,'2.3.1 合规事项前20大对手方',[...flagged,...dishonest,...penalties],
   [...commonRanking,4,17,18,...registryRanking,...moneyRanking]);
+ const registryTopNames=new Set(registryHitGroups.flatMap(hits=>sortBy(hits,turnover).slice(0,20).map(item=>item.name)));
  sectionRanking(registrySection,'2.3.2 工商信息前20大对手方',registryHitGroups.flat(),
-  [...commonRanking,4,19,22,21,...moneyRanking]);
+  [...commonRanking,4,19,22,21,...moneyRanking],registryTopNames);
  sectionRanking(persons,'2.3.3 个人及疑似个人前20大对手方',individuals,
   [0,1,2,14,3,...moneyRanking]);
  sectionRanking(follow,'收支重合前20大对手方',overlapList,[...commonRanking,4,15,...moneyRanking]);
  sectionRanking(follow,'未识别客商关系前20大对手方',unknownList,[...commonRanking,4,16,...moneyRanking]);
  for(const section of [compliance,registrySection,persons,follow]){
-  section.note=focusScopeNote+'。'+section.note+' 前20大按各自筛选结果的交易总额排序，按名称是否含'+institutionGroup+'分组，组内保留原排名。本类别合计包括前20小计和其他，占比分母为本类别所有入选对手方的对应金额。';
+  section.note=focusScopeNote+'。'+section.note+' 前20大按各自筛选结果的交易总额排序，按名称是否含'+institutionGroup+'分组，组内保留原排名。本类别合计包括'+(section===registrySection?'入选小计':'前20小计')+'和其他，占比分母为本类别所有入选对手方的对应金额。';
  }
  follow.note+=' 收支重合与未识别客商关系分别排名，后者仅汇总本方单位＋对手方组合未命中客户及供应商主档的流水。';
  const numbering={scope:['2.1','1.1'],features:['2.2','1.2'],concentration:['2.3','1.3'],counterparties:['3.1','2.1'],related:['3.2','2.2']};
@@ -814,7 +838,7 @@ function natureCardHTML(card){
 function tableCell(value,header){
  if(header==='未识别客商关系'&&value==='未识别')return '<span class="report-unidentified">未识别</span>';
  if(header==='状态'&&['已上传','部分缺失','未上传'].includes(value))return '<span class="report-status" data-status="'+esc(value)+'">'+esc(value)+'</span>';
- if(typeof value==='number'&&header===capitalHeader)return capitalNumber.format(value);
+ if(typeof value==='number'&&[capitalHeader,capitalCnyHeader].includes(header))return capitalNumber.format(value);
  if(typeof value==='number'&&/占比|比例|占第三方/.test(header))return (100*value).toFixed(2);
  if(typeof value==='string'&&header.includes('%')&&/区间|占比|比例|占第三方/.test(header))return esc(value.replace(/(\d)%/g,'$1'));
  return display(value,header);
@@ -826,7 +850,7 @@ function detailRowsHTML(t,rows){
   const muted=t.personalRanks&&typeof r[0]==='number'&&institutionName(r[1]);
   const subtotal=category||t.largeDetail&&/^(前20大小计|非前\s*20\s*大合计)/.test(r[0]);
   const amountColumn=subtotal?t.headers.findIndex(h=>h.includes('流入金额')):0;
-  const total=subtotal||r.some((v,i)=>i<2&&typeof v==='string'&&/^(合计|小计|本类别合计|前20小计|前20大[小合]计|非前20大合计)/.test(v));
+  const total=subtotal||r.some((v,i)=>i<2&&typeof v==='string'&&/^(合计|小计|本类别合计|前20小计|入选小计|前20大[小合]计|非前20大合计)/.test(v));
   const cells=t.headers.slice(amountColumn).map((h,j)=>{
    const value=r[amountColumn+j];
    const groupSize=j===0?t.mergeFirstColumn:0;
@@ -1322,13 +1346,10 @@ function reportPages(m){
   const companyRows=scope.tables[1].rows.map(([company])=>[company,'','被审计单位主档']);
   const accountRows=scope.tables[2].rows.map(row=>row.slice(0,3));
   const rows=[...companyRows,...accountRows].map((row,i)=>[i+1,...row,'']);
-  const appendixTable=(items,columnWidths)=>tableHTML({
-   hideTitle:true,headers:['序号','对手方名称（被审计单位）','缺失银行账号','来源','说明'],columnWidths,rows:items
+  const appendix=tableHTML({
+   hideTitle:true,headers:['序号','对手方名称（被审计单位）','缺失银行账号','来源','说明'],
+   columnWidths:[4,20,20,36,20],rows
   });
-  const midpoint=Math.ceil(rows.length/2);
-  const appendix=rows.length>44&&rows.length<=90
-   ?sideBySide([rows.slice(0,midpoint),rows.slice(midpoint)].map(items=>appendixTable(items,[6,24,23,40,7])),'report-appendix-panes')
-   :appendixTable(rows,[4,20,20,36,20]);
   pieces.push('<section class="report-section" id="report-scope-appendix"><h3>'+missingAppendixTitle+'</h3>'+appendix+'</section>');
  }
  const hasCover=m.sections.some(s=>s.id==='cover');

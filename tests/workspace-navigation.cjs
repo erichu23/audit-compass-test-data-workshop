@@ -32,7 +32,7 @@ assert(coverCompanyOrder.every((name,i)=>coverAmounts.has(name)&&(i===0||coverAm
 const currentVocabulary=value=>JSON.parse(JSON.stringify(value,(key,entry)=>key==='headers'?undefined:entry).replaceAll('模拟黑名单','黑名单'));
 const sharedIds=['related','background'];
 assert.deepEqual(currentVocabulary(report2.sections.filter(s=>sharedIds.includes(s.id))),currentVocabulary(report1.sections.filter(s=>sharedIds.includes(s.id))));
-const chartData=({name,kind,rows})=>({name,kind,rows});
+const chartData=({name,kind,rows})=>({name:name.replace('注册资本区间（人民币元）','注册资本区间（百万）'),kind,rows});
 for(const id of ['registry','people']){
  const current=report2.sections.find(s=>s.id===id),previous=report1.sections.find(s=>s.id===(id==='registry'?'compliance':id));
  assert.deepEqual(current.charts.map(chartData),
@@ -426,6 +426,9 @@ assert.deepEqual(Array.from(followRanking.rows[0].slice(-4,-1)),['','','']);
 assert.deepEqual(Array.from(registryWorkbook[followRanking.name].headers.slice(-5)),Array.from(followRanking.headers.slice(-5)));
 const matchedRegistry=registryWorkbook['本期工商匹配明细'];
 assert.equal(matchedRegistry.rows.find(r=>r[0]==='工商筛选样本公司')[matchedRegistry.headers.indexOf('注册资本（万元）')],20);
+const capitalCheck=matchedRegistry.rows.find(r=>r[0]==='工商筛选样本公司');
+assert.equal(capitalCheck[matchedRegistry.headers.indexOf('注册资本（折合人民币万元）')],20);
+assert.equal(capitalCheck[matchedRegistry.headers.indexOf('注册资本分组（百万）')],'0.1百万～<0.5百万');
 assert.deepEqual(Array.from(registryRanking.headers.slice(4,8)),['黑名单','经营天数','社保人数','注册资本（万元）']);
 assert.equal(registryRanking.rows.find(row=>row[0]===1)[registryRanking.headers.indexOf('黑名单')],'否');
 const [thirdIn,thirdOut]=splitSection('counterparties').tables.slice(1);
@@ -503,11 +506,11 @@ for(const [id,include,exclude,subject] of [
  const section=report2.sections.find(s=>s.id===id),t=subject?section.tables.find(t=>t.name===subject+'前20大对手方'):section.tables.at(-1);
  const full=t.rows[0],subtotal=t.rows.at(-2),remaining=t.rows.at(-1);
  const details=t.rows.filter(row=>typeof row[0]==='number').sort((a,b)=>a[0]-b[0]);
- assert(details.length<=20);
+ assert(details.length<=(id==='registry'?60:20));
  assert.equal(new Set(details.map(r=>r[1])).size,details.length);
  assert.deepEqual(Array.from(details,r=>r[0]),Array.from({length:details.length},(_,i)=>i+1));
  assert.equal(full[1],'本类别合计');
- assert.equal(subtotal[1],'前20小计');
+ assert.equal(subtotal[1],id==='registry'?'入选小计':'前20小计');
  assert.equal(remaining[1],'其他');
  assert.equal(t.categoryBands.size,2);
  assert(t.rows.some(row=>String(row[0]).startsWith('银行／基金／保险／理财／大学／社保／公积金／金库（')));
@@ -533,7 +536,7 @@ for(const html of [v2WordHtml,v2Preview]){
  for(const dimension of ['经营时间','社保人数','注册资本']){
   assert(compliance.includes('<th rowspan="2">'+dimension+'</th>'));
  }
- for(const condition of ['经营天数 ≤ <strong>[365]</strong> 天','社保人数 ≤ <strong>[50]</strong> 人','注册资本 <strong>[0]</strong>–<strong>[100]</strong> 万元']){
+ for(const condition of ['经营天数 ≤ <strong>[365]</strong> 天','社保人数 ≤ <strong>[50]</strong> 人','注册资本 <strong>[0]</strong>–<strong>[10]</strong> 万元']){
   assert(compliance.includes(condition+' <span>（系统默认）</span>'));
  }
  const follow=html.split('id="report-follow"')[1].split('</section>')[0];
@@ -675,10 +678,10 @@ const specificRollup=vm.runInContext(`(()=>{
   Object.assign(row,{0:our,1:'001',3:party,5:'2025-01-01',6:'12:00:00',7:'CNY',8:inflow*1e6,10:outflow*1e6,15:'汇总-'+i});
   return row;
  });
- const registry=[{name:'达到边界样本有限公司',capital:1e6,currency:'CNY'},{name:'超出边界样本有限公司',capital:1e6+1,currency:'CNY'}];
+ const registry=[{name:'达到边界样本有限公司',capital:100000,currency:'CNY'},{name:'超出边界样本有限公司',capital:100001,currency:'CNY'}];
  return AuditReportV2.compute(books,{registry});
 })()`,ctx);
-assert.equal(specificRollup.criteria.capitalMaxWan,100);
+assert.equal(specificRollup.criteria.capitalMaxWan,10);
 assert.equal(ctx.AuditReportV2.parseCriteria({},{capitalMaxWan:50}).capitalMaxWan,50);
 const capitalScreen=specificRollup.sections.find(s=>s.id==='registry').tables.find(t=>t.name.startsWith('注册资本')&&t.name.endsWith('筛选结果'));
 assert.deepEqual(Array.from(capitalScreen.rows[0].slice(1)),[1,0,0,50,1,50,1]);
@@ -690,3 +693,87 @@ assert.deepEqual(Array.from(findFeatures(specificRollup).internalEntitySummary.r
 ]);
 
 assert.deepEqual(Array.from(findFeatures(specificRollup).cards[0].breakdown[0]),['合并范围内',2,7,3]);
+
+const pairedRankings=vm.runInContext(`(()=>{
+ const K=AuditEngine.KEYS;
+ const books=Object.fromEntries(Object.entries(BASELINE).map(([name,t])=>[name,{headers:t.headers,rows:[]}]));
+ books[K.company].rows=[['本方甲'],['本方乙']];
+ const registry=[];
+ function add(our,name,inflow,outflow){
+  const row=Array(books[K.flow].headers.length).fill(null);
+  Object.assign(row,{0:our,1:'001',3:name,5:'2025-12-31',6:'12:00:00',7:'CNY',8:inflow*1e6,10:outflow*1e6});
+  books[K.flow].rows.push(row);
+ }
+ const mixed='仅一家被审计单位关联的企业';
+ const onlyUnrelatedFlows='本期只与非关联本方发生交易的企业';
+ books[K.related].rows=[['本方甲',mixed,'股东'],['本方甲',onlyUnrelatedFlows,'股东']];
+ add('本方乙',onlyUnrelatedFlows,7,6);
+ add('本方甲',onlyUnrelatedFlows,900,900);
+ books[K.flow].rows.at(-1)[5]='2024-12-31';
+ books[K.customer].rows=[['本方甲',null,mixed]];
+ books[K.supplier].rows=[['本方乙',null,mixed]];
+ add('本方甲',mixed,900,800);
+ add('本方乙',mixed,300,200);
+ function screened(name,amount,hit){
+  add('本方甲',name,amount,0);
+  registry.push({name,start:hit===0||hit===3?'2025-10-01':'2010-01-01',
+   insured:hit===1||hit===3?5:200,capital:hit===2||hit===3?100000:200000,currency:'CNY'});
+ }
+ screened('共同命中全部筛选项企业',200,3);
+ for(let group=0;group<3;group++){
+  for(let i=0;i<21;i++)screened('工商核验样本企业'+group+'-'+i,100-10*group-i,group);
+ }
+ return AuditReportV2.compute(books,{registry,from:'2025-01-01',to:'2025-12-31'});
+})()`,ctx);
+const rankedThird=pairedRankings.sections.find(s=>s.id==='counterparties').tables.slice(1);
+for(const table of rankedThird){
+ assert(!table.rows.some(row=>row[1]==='仅一家被审计单位关联的企业'));
+ const onlyUnrelated=table.rows.find(row=>row[1]==='本期只与非关联本方发生交易的企业');
+ if(table.name.startsWith('流出')){
+  assert.equal(onlyUnrelated[3],'第三方');
+  assert.equal(onlyUnrelated[11],13);
+  assert.deepEqual(Array.from(onlyUnrelated.slice(5,11)),[7,1,7/5247,6,1,1]);
+ }
+ const total=table.rows[0];
+ assert.equal(total[5],5247);
+ assert.equal(total[8],6);
+ assert.equal(total[11],5253);
+}
+const unionRank=pairedRankings.sections.find(s=>s.id==='registry').tables.at(-1);
+const unionNames=matchedNames(unionRank);
+assert.equal(unionNames.length,58);
+assert.equal(new Set(unionNames).size,58);
+assert(unionNames.includes('共同命中全部筛选项企业'));
+for(let group=0;group<3;group++){
+ assert(unionNames.includes('工商核验样本企业'+group+'-18'));
+ assert(!unionNames.includes('工商核验样本企业'+group+'-19'));
+}
+assert.equal(unionRank.rows.at(-2)[1],'入选小计');
+console.log('PASS: V2 third-party rankings exclude all transactions of parties with a related pair in the selected period, and the registry ranking keeps the full deduplicated union');
+
+const capitalCurrencyModel=vm.runInContext(`(()=>{
+ const K=AuditEngine.KEYS;
+ const books=Object.fromEntries(Object.entries(BASELINE).map(([name,t])=>[name,{headers:t.headers,rows:[]}]));
+ books[K.company].rows=[['本方单位']];
+ const registry=[
+  {name:'人民币缺省工商样本有限公司',capital:25600,currency:null},
+  {name:'已知外币工商样本有限公司',capital:25600,currency:'EUR'},
+  {name:'外币正常折算工商样本有限公司',capital:25600,currency:'USD'},
+  {name:'资本缺失工商样本有限公司',capital:null,currency:null}
+ ];
+ books[K.flow].rows=registry.map(({name})=>{
+  const row=Array(books[K.flow].headers.length).fill(null);
+  Object.assign(row,{0:'本方单位',1:'001',3:name,5:'2025-12-31',6:'12:00:00',7:'CNY',8:100000,10:0});
+  return row;
+ });
+ return AuditReportV2.compute(books,{from:'2025-01-01',to:'2025-12-31',registry,rates:{USD:7}});
+})()`,ctx);
+const currencySheet=ctx.AuditReportV2.workbook(capitalCurrencyModel)['本期工商匹配明细'];
+const currencyHeader=currencySheet.headers.indexOf('注册资本（折合人民币万元）');
+assert.deepEqual(Array.from(currencySheet.rows.find(row=>row[0]==='人民币缺省工商样本有限公司').slice(currencyHeader,currencyHeader+2)),[2.56,'<0.1百万']);
+assert.deepEqual(Array.from(currencySheet.rows.find(row=>row[0]==='已知外币工商样本有限公司').slice(currencyHeader,currencyHeader+2)),[null,'未提供']);
+assert.deepEqual(Array.from(currencySheet.rows.find(row=>row[0]==='外币正常折算工商样本有限公司').slice(currencyHeader,currencyHeader+2)),[17.92,'0.1百万～<0.5百万']);
+const currencyRegistry=capitalCurrencyModel.sections.find(s=>s.id==='registry');
+assert.deepEqual(Array.from(currencyRegistry.charts.find(c=>c.name.startsWith('注册资本区间')).rows,r=>r[1]),[1,1,0,0]);
+assert.equal(currencyRegistry.overviewMetrics.capital[0],1);
+console.log('PASS: capital defaults to CNY only when its currency is blank, and classification, screening, and workbook agree');

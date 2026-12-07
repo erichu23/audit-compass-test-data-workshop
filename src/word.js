@@ -103,7 +103,7 @@ async function paneRow(children,sizes,context,{padding,side=75,fill,cantSplit,sp
   children:await blocks(node,Math.max(200,sizes[i]-side*2),context)
  })))});
 }
-async function grid(children,width,weights,{natureGroup=false,compactOverview=false,wordV2=false,sectionFit,detailLayout,statRule=false,natureIndex=false}={}){
+async function grid(children,width,weights,{natureGroup=false,compactOverview=false,wordV2=false,sectionFit,statRule=false,natureIndex=false}={}){
  const sum=weights.reduce((a,b)=>a+b,0),sizes=weights.map(n=>Math.floor(width*n/sum));
  if(natureIndex)sizes[sizes.length-1]+=width-sizes.reduce((total,size)=>total+size,0);
  const padding=natureIndex?95:natureGroup||compactOverview?30:65;
@@ -112,7 +112,7 @@ async function grid(children,width,weights,{natureGroup=false,compactOverview=fa
   layout:D.TableLayoutType.FIXED,width:{size:width,type:D.WidthType.DXA},columnWidths:sizes,
   alignment:natureIndex?D.AlignmentType.CENTER:undefined,
   borders:statRule?{...borders,top:statTopBorder}:borders,
-  rows:[await paneRow(children,sizes,{natureGroup,compactOverview,wordV2,sectionFit,detailLayout},{
+  rows:[await paneRow(children,sizes,{natureGroup,compactOverview,wordV2,sectionFit},{
    padding,side,fill:natureIndex?'F3F7FC':undefined,cantSplit:natureIndex||natureGroup||compactOverview
   })]
  });
@@ -186,6 +186,7 @@ const largeDetailWidths=[24,78,83,71,83,83,55,46,30,57,57,44,74].map(n=>n/785);
 const v2LargeDetailWidths=[22,86,75,54,90,40,41,84,48,40,26,52,52,35,40].map(n=>n/785);
 const v2CounterpartyWidths=[27,178,62,73,43,48,39,45,48,39,45,49,43,46].map(n=>n/785);
 const v2ThirdPartyRankWidths=[23,135,47,44,29,41,30,51,41,30,51,41,30,52,49,35,46].map(n=>n/775);
+const standardDetailRows={padding:16,fontSize:14,line:190};
 const sectionRankColumnWeights={
  '排名':27,'对手方名称':120,'客商分类':76,'关联关系':86,'黑名单':48,'个人类型':53,
  '诉讼案件数量':54,'行政处罚数量':54,'失信被执行人':53,'经营天数':45,'所属行业':72,
@@ -233,7 +234,7 @@ async function table(node,width,context){
  const peopleRanks=peoplePage&&sectionRanks;
  const rowPadding=cover
   ?(node.classList.contains('report-cover-status')?context.coverSpacing.status:context.coverSpacing.table)
-  :registryResults?24:narrowDistribution?18:detailLayout?detailLayout.padding:concentrationEntitySummary?55:concentrationOverview?15:concentrationTable?16:peopleSummary?44:directionSummary?10:groupedDirectionRanks?13:directionPage||matchedRankRows?16:complianceRanks?17:peopleRanks?19:relatedRanks?22:context.sectionFit==='features'?48:context.sectionFit?30:compactRows?23:context?.natureGroup?85:context.compactOverview?27:45;
+  :registryResults?24:narrowDistribution?18:detailLayout?detailLayout.padding:concentrationEntitySummary?55:concentrationOverview?15:concentrationTable?16:peopleSummary?44:directionSummary?10:groupedDirectionRanks?13:directionPage||matchedRankRows?standardDetailRows.padding:complianceRanks?17:peopleRanks?19:relatedRanks?22:context.sectionFit==='features'?48:context.sectionFit?30:compactRows?23:context?.natureGroup?85:context.compactOverview?27:45;
  const sidePadding=cover?coverSidePadding:narrowDistribution?10:directionPage||matchedRankRows||relatedRanks||overviewDistribution?30:55;
  const coverFrame=cover&&node.classList.contains('report-cover-grid');
  const natureRowSpan=node.closest('.report-counterparty-summary')&&Number(node.tBodies[0]?.rows[0]?.cells[0]?.rowSpan)>1
@@ -275,7 +276,7 @@ async function table(node,width,context){
       children:await blocks(cell,tableWidth-370,context)
      });
     }
-    const cellFontSize=peopleSummary||concentrationEntitySummary?16:peoplePage||concentrationTable||concentrationOverview||relatedRanks||directionPage||matchedRankRows?(denseRanks&&i===1&&!header?13:14):narrowDistribution?(header?12:14):overviewDistribution&&header?14:registryResults?15:detailLayout?detailLayout.fontSize:undefined;
+    const cellFontSize=peopleSummary||concentrationEntitySummary?16:peoplePage||concentrationTable||concentrationOverview||relatedRanks||directionPage||matchedRankRows?(denseRanks&&i===1&&!header?13:standardDetailRows.fontSize):narrowDistribution?(header?12:14):overviewDistribution&&header?14:registryResults?15:detailLayout?detailLayout.fontSize:undefined;
     const rowOffset=header&&headerStart&&row.sectionRowIndex===headerStart.sectionRowIndex+1&&spanWidths
      ?[...headerStart.cells].findIndex(cell=>cell.rowSpan===1)
      :natureRowSpan&&row.parentElement.tagName==='TBODY'&&row.sectionRowIndex%natureRowSpan!==0?1:0;
@@ -301,7 +302,7 @@ async function table(node,width,context){
      shading:muted?{fill:'F1F2F4'}:status?{fill:status.fill}:categoryBand?{fill:'F1F5F9'}:header||total||flowLabel?{fill:header?theme.fill:theme.total}:narrowDistribution&&rowIndex%2===0?{fill:'F6F9FD'}:undefined,
      children:await blocks(cell,Math.max(200,cellWidth-120),{
       cell:true,wordV2:context?.wordV2,coverSpacing:context?.coverSpacing,compactRows,compactOverview:context.compactOverview,
-      registryResults,narrowDistribution,detailLayout,sectionFit:context.sectionFit,cellLine:peopleSummary?235:peopleRanks?185:relatedRanks?210:complianceRanks?176:concentrationEntitySummary?235:directionSummary?160:groupedDirectionRanks?183:matchedRankRows?190:undefined,rangeText,cellFontSize,characterSpacing:narrowDistribution&&header?-8:undefined,
+      registryResults,narrowDistribution,detailLayout,sectionFit:context.sectionFit,cellLine:peopleSummary?235:peopleRanks?185:relatedRanks?210:complianceRanks?176:concentrationEntitySummary?235:directionSummary?160:groupedDirectionRanks?183:matchedRankRows?standardDetailRows.line:undefined,rangeText,cellFontSize,characterSpacing:narrowDistribution&&header?-8:undefined,
       largeDetail:largeDetail||sectionRanks,bold:header||total||categoryBand||flowTotal||!!status,color:muted?'6E7681':unidentified?'C00000':status?.text||(header||categoryBand?theme.heading:theme.ink),align
      })
     });
@@ -513,7 +514,7 @@ async function blocks(node,width,context={}){
     out.push(await executiveGrid(panes,width,context));
     continue;
    }
-   if(panes.length)out.push(await grid(panes,width,weights,{natureIndex,natureGroup:child.matches('.report-nature-cards,.report-nature-charts'),compactOverview:context.compactOverview,wordV2:context.wordV2,sectionFit:context.sectionFit,detailLayout:child.matches('.report-appendix-panes')?context.detailLayout:undefined,statRule:natureIndex||child.classList.contains('report-stat-rule')}));
+   if(panes.length)out.push(await grid(panes,width,weights,{natureIndex,natureGroup:child.matches('.report-nature-cards,.report-nature-charts'),compactOverview:context.compactOverview,wordV2:context.wordV2,sectionFit:context.sectionFit,statRule:natureIndex||child.classList.contains('report-stat-rule')}));
    if(natureIndex)out.push(paragraph('',{size:2,snapToGrid:false,spacing:{before:0,after:0,line:175,lineRule:D.LineRuleType.EXACT}}));
    continue;
   }
@@ -685,8 +686,7 @@ async function report(model,template=g.AuditReport){
  const detailLayouts=[
    ['#report-large-external',{rowHeight:205,padding:15,fontSize:14,line:173,headingSpacing:{before:70,after:42,line:275}}],
    ['#report-blank-memo',{rowHeight:184,padding:14,fontSize:14,line:170,headingSpacing:{before:65,after:32,line:275}}],
-   ['#report-scope-appendix:has(.report-appendix-panes)',{rowHeight:173,padding:10,fontSize:14,line:158,headingSpacing:{before:30,after:45,line:270}}],
-   ['#report-scope-appendix',{rowHeight:197,padding:14,fontSize:14,line:169,headingSpacing:{before:30,after:45,line:270}}]
+   ['#report-scope-appendix',{...standardDetailRows,rowHeight:standardDetailRows.line+2*standardDetailRows.padding,headingSpacing:{before:30,after:45,line:270}}]
   ];
  const sections=[];let bodyStarted=false;
  for(const [pageIndex,page] of pages.entries()){

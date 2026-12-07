@@ -19,3 +19,13 @@ assert.equal(AuditRegistry.value(flexible.records[0],'days','2025-01-01'),1827);
 const standard=AuditRegistry.importRecords([{name:'',end:'长期'},{name:'标准档案企业',start:'2020-01-01',end:'长期'}]);
 assert.equal(standard.skipped,1);
 assert.equal(standard.records[0].end,'长期');
+
+for(const [header,multiplier,raw] of [['注册资本（人民币万元）',10000,50],['注册资本（百万元）',1000000,.5]]){
+ const source={headers:['企业名称',header,'资本币种'],rows:[['单位核验企业',raw,'人民币']]};
+ const columns=M.recommend(source.headers);
+ assert.equal(columns.capital,1);
+ assert.equal(M.scaleFor(header),multiplier);
+ const result=M.convert(source,columns,{capitalScale:M.scaleFor(header)});
+ assert.deepEqual(result.errors,[]);
+ assert.equal(result.records[0].capital,500000);
+}

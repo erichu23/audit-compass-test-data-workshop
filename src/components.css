@@ -1026,7 +1026,8 @@ body #content table thead th.ba-filtered .ba-filter-btn::before{background-image
 .report-sheet .report-counterparty-summary .report-stacked svg{max-width:460px}
 .report-sheet .report-counterparty-summary .report-table tbody td[rowspan]{background:#f5f8fc;font-weight:600}
 .report-sheet .report-counterparty-ranking .report-table{margin-top:0}
-.report-v2-document .report-uniform-rank-table :is(th,td){padding:4px 6px;font-size:11px;line-height:1.35}
+.report-v2-document .report-uniform-rank-table :is(th,td),
+.report-v2-document #report-scope-appendix .report-table :is(th,td){padding:4px 6px;font-size:11px;line-height:1.35}
 
 .report-scope-v2.report-known-related-summary .report-scope-value{margin-top:24px}
 .report-scope-v2.report-known-related-summary .report-scope-reference{margin-bottom:22px}
@@ -1106,5 +1107,3 @@ body #content table thead th.ba-filtered .ba-filter-btn::before{background-image
 .report-v2-document .report-concentration td[data-concentration-edges~="right"]{border-right:3px solid #c00000}
 .report-v2-document .report-concentration td[data-concentration-edges~="bottom"]{border-bottom:3px solid #c00000}
 .report-v2-document .report-concentration td[data-concentration-edges~="left"]{border-left:3px solid #c00000}
-
-.report-v2-document #report-scope-appendix .report-table :is(th,td){padding:3px 8px}
