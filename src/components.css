@@ -988,7 +988,6 @@ body #content table thead th.ba-filtered .ba-filter-btn::before{background-image
 .report-document .report-large-card strong{display:inline;margin:0}
 .report-document .report-large-card .report-large-red{color:#c00000;font-size:12px;font-weight:700}
 
-.report-document .report-nature-reference,.report-document .report-nature-card .report-nature-reference{margin:8px 0 0;color:#51647b;font-size:11px}
 .report-document .report-nature-card .report-nature-group-total{color:#172438;font-size:11px}
 
 .report-document .report-nature-cards .report-large-line{margin:0 0 3px;line-height:1.3}
@@ -1107,3 +1106,7 @@ body #content table thead th.ba-filtered .ba-filter-btn::before{background-image
 .report-v2-document .report-concentration td[data-concentration-edges~="right"]{border-right:3px solid #c00000}
 .report-v2-document .report-concentration td[data-concentration-edges~="bottom"]{border-bottom:3px solid #c00000}
 .report-v2-document .report-concentration td[data-concentration-edges~="left"]{border-left:3px solid #c00000}
+
+.report-concentration-chart [data-trend-month][role="button"]{cursor:pointer}
+.report-concentration-chart [data-trend-month]:focus-visible .report-trend-selection{stroke:#4479b5;stroke-width:1.5}
+.report-concentration-chart .report-trend-hint{margin:4px 0 0;font-size:11px}

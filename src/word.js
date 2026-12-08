@@ -483,10 +483,6 @@ async function blocks(node,width,context={}){
    }));
    continue;
   }
-  if(child.matches('.report-nature-reference')){
-   out.push(paragraph(text(child),{size:16,color:theme.muted,spacing:{before:30,after:10,line:200}}));
-   continue;
-  }
   if(child.matches('.report-scope-label,.report-scope-value,.report-scope-detail,.report-scope-reference')){
    const value=child.matches('.report-scope-value'),muted=child.matches('.report-scope-label,.report-scope-reference');
    const compliance=!!child.closest('.report-compliance-card');
@@ -685,7 +681,7 @@ async function report(model,template=g.AuditReport){
  const frontFooter=new D.Footer({children:[new D.Paragraph({spacing:{before:60},tabStops:[{type:D.TabStopType.CENTER,position:Math.floor(pageWidth/2)}],border:{top:{style:D.BorderStyle.SINGLE,size:4,color:theme.border}},children:[run('审计项目资料'),run('\t'+footerPeriod)]})]});
  const detailLayouts=[
    ['#report-large-external',{rowHeight:205,padding:15,fontSize:14,line:173,headingSpacing:{before:70,after:42,line:275}}],
-   ['#report-blank-memo',{rowHeight:184,padding:14,fontSize:14,line:170,headingSpacing:{before:65,after:32,line:275}}],
+   ['#report-blank-memo,#report-blank-party',{rowHeight:184,padding:14,fontSize:14,line:170,headingSpacing:{before:65,after:32,line:275}}],
    ['#report-scope-appendix',{...standardDetailRows,rowHeight:standardDetailRows.line+2*standardDetailRows.padding,headingSpacing:{before:30,after:45,line:270}}]
   ];
  const sections=[];let bodyStarted=false;

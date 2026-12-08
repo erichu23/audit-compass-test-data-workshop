@@ -31,7 +31,12 @@ assert.equal(coverCompanyOrder.length,coverAmounts.size);
 assert(coverCompanyOrder.every((name,i)=>coverAmounts.has(name)&&(i===0||coverAmounts.get(coverCompanyOrder[i-1])>=coverAmounts.get(name))));
 const currentVocabulary=value=>JSON.parse(JSON.stringify(value,(key,entry)=>key==='headers'?undefined:entry).replaceAll('模拟黑名单','黑名单'));
 const sharedIds=['related','background'];
-assert.deepEqual(currentVocabulary(report2.sections.filter(s=>sharedIds.includes(s.id))),currentVocabulary(report1.sections.filter(s=>sharedIds.includes(s.id))));
+const sharedSectionData=model=>model.sections.filter(s=>sharedIds.includes(s.id)).map(s=>{
+ if(s.id!=='related')return s;
+ const [summary,...other]=s.tables;
+ return {...s,note:undefined,tables:[{...summary,rows:summary.rows.map(row=>row.filter((_,i)=>![4,7,10].includes(i)))},...other]};
+});
+assert.deepEqual(currentVocabulary(sharedSectionData(report2)),currentVocabulary(sharedSectionData(report1)));
 const chartData=({name,kind,rows})=>({name:name.replace('注册资本区间（人民币元）','注册资本区间（百万）'),kind,rows});
 for(const id of ['registry','people']){
  const current=report2.sections.find(s=>s.id===id),previous=report1.sections.find(s=>s.id===(id==='registry'?'compliance':id));
@@ -82,7 +87,7 @@ assert(v2WordHtml.includes('2 被审计单位资金流水按交易对手方分�
 assert(v2WordHtml.includes('2.2 关联方资金流水分析<span class="report-subhead-note">（'));
 const executivePage=v2WordPages[1];
 assert(v2WordPages[0].includes('id="report-cover"')&&executivePage.includes('id="report-executive-summary"'));
-assert.equal((v2WordHtml.match(/report-uniform-rank-table/g)||[]).length,5);
+assert.equal((v2WordHtml.match(/report-uniform-rank-table/g)||[]).length,4);
 assert(v2WordPages[2].includes('class="report-toc"')&&v2WordPages[3]===scopePage);
 assert(v2WordPages[0].includes('<th>最后更新时间</th><th>说明</th>'));
 assert.equal((v2WordPages[0].match(/class="report-cover-explanation"/g)||[]).length,2);
@@ -101,7 +106,13 @@ assert(overviewWinners.every(winner=>executivePage.includes('report-executive-re
 const cardsWithMax=executivePage.split('<article class="report-executive-card">').slice(1);
 assert(cardsWithMax.slice(0,3).every(card=>!card.includes('本期无符合条件')&&!card.includes('report-executive-origin')&&card.includes('report-executive-condition')));
 assert(cardsWithMax.slice(3).every(card=>card.includes('report-executive-condition')));
-assert(cardsWithMax.slice(3).every(card=>card.includes('最高')||card.includes('本期无符合条件')));
+assert(cardsWithMax.every(card=>card.includes('最高')&&!card.includes('本期无符合条件')));
+const emptyExecutive=vm.runInContext(`(()=>{
+ const books=Object.fromEntries(Object.entries(BASELINE).map(([name,t])=>[name,{headers:t.headers,rows:[]}]));
+ return AuditReportV2.render(AuditReportV2.compute(books),{forExport:true});
+})()`,ctx).split('id="report-executive-summary"')[1].split('</section>')[0];
+assert.equal((emptyExecutive.match(/交易总额最高 <strong>0 百万<\/strong>/g)||[]).length,9);
+assert.equal((emptyExecutive.match(/class="report-executive-representative">-<\/p>/g)||[]).length,9);
 for(const id of ['compliance-checks','registry','people']){
  const section=report2.sections.find(s=>s.id===id);
  const winners=section.overviewHighlights?Object.values(section.overviewHighlights):[section.overviewHighlight];
@@ -150,7 +161,7 @@ for(const [i,row] of namedExternal.amountBands.entries()){
  assert.equal(Math.round(amount*1e8)+Math.round(blankAmount*1e8),Math.round(legacyAmount*1e8));
 }
 assert.deepEqual(Array.from(blankPartyChart.amountBands,r=>r[0]),['<1百万','1～<5百万','5～<10百万','10～<20百万','≥20百万']);
-const blankPartyDetail=features2.tables.find(t=>t.name.startsWith('1.2.2 '));
+const blankPartyDetail=features2.tables.find(t=>t.name.startsWith('1.3.2 '));
 assert.equal(blankPartyChart.amountBands.reduce((count,r)=>count+r[2],0),blankPartyDetail.rows.length-1);
 for(const [chartColumn,detailColumn] of [[2,10],[5,11]]){
  const total=blankPartyChart.rows.reduce((sum,r)=>sum+r[chartColumn],0);
@@ -165,10 +176,12 @@ const featuresPage=v2WordPages.find(page=>page.includes('id="report-features"'))
 assert(!featuresPage.includes('<h4>单笔交易金额分布</h4>'));
 assert(!featuresPage.includes('区间边界：1百万'));
 assert.equal((featuresPage.match(/y="173" text-anchor="middle">[^<]+ 百万<\/text>/g)||[]).length,6);
-const emptyTransactionsPage=v2WordPages.find(page=>page.includes('id="report-blank-memo"'));
+const emptyMemoPage=v2WordPages.find(page=>page.includes('id="report-blank-memo"'));
+const emptyPartyPage=v2WordPages.find(page=>page.includes('id="report-blank-party"'));
+const emptyTransactionsPages=[emptyMemoPage,emptyPartyPage];
 assert(!featuresPage.includes('report-nature-index-item'));
 assert(featuresPage.includes('class="report-nature-analysis"'));
-assert.equal((emptyTransactionsPage.match(/class="report-nature-detail-frame"/g)||[]).length,2);
+assert(emptyTransactionsPages.every(page=>(page.match(/class="report-nature-detail-frame"/g)||[]).length===1));
 assert(featuresPage.includes('<h4 class="report-subhead">1.2.1 大额单笔交易分析</h4>'));
 assert(featuresPage.indexOf('report-large-scope">合并范围外')<featuresPage.indexOf('report-large-scope">合并范围内'));
 assert(featuresPage.indexOf('report-large-scope">合并范围内')<featuresPage.indexOf('report-large-scope">对手方为空'));
@@ -176,32 +189,33 @@ assert(featuresPage.includes('<figcaption class="report-large-chart-title">交�
 
 assert(featuresPage.includes('report-num report-count-share'));
 assert(!featuresPage.includes('有交易对手方：'));
-assert(emptyTransactionsPage.includes('<span class="report-subhead-note">（一般银行交易，通过批量支付）</span>'));
-assert(emptyTransactionsPage.indexOf('1.3.2 交易对手方信息为空的交易分析')<emptyTransactionsPage.indexOf('摘要信息为空的交易分析'));
+assert(emptyPartyPage.includes('<span class="report-subhead-note">（一般银行交易，通过批量支付）</span>'));
+assert(emptyMemoPage.includes('<h3>1.2.1.2 摘要信息为空的交易分析</h3>'));
+assert(!emptyPartyPage.includes('摘要信息为空的交易分析'));
+assert(!emptyMemoPage.includes('1.3.2 交易对手方信息为空的交易分析'));
 assert.equal((featuresPage.match(/<figcaption/g)||[]).length,3);
 assert.equal((featuresPage.match(/<table class="table"/g)||[]).length,3);
 assert.equal((featuresPage.match(/report-stat-rule report-large-overview"/g)||[]).length,1);
 assert(featuresPage.includes('report-nature-cards report-stat-rule'));
-assert.equal((emptyTransactionsPage.match(/class="report-nature-inline"/g)||[]).length,2);
-const emptyFrames=[...emptyTransactionsPage.matchAll(/<thead><tr><td class="report-nature-summary-cell" colspan="8">([\s\S]*?)<\/td><\/tr><tr>/g)];
+assert(emptyTransactionsPages.every(page=>(page.match(/class="report-nature-inline"/g)||[]).length===1));
+const emptyFrames=[...emptyTransactionsPages.join('').matchAll(/<thead><tr><td class="report-nature-summary-cell" colspan="8">([\s\S]*?)<\/td><\/tr><tr>/g)];
 assert.equal(emptyFrames.length,2);
 assert(emptyFrames.every(([,html])=>html.includes('前<strong class="report-stat-value">20</strong>大')&&html.includes('涉及被审计单位')));
-assert.equal((featuresPage.match(/详见本报告1\.2\.1/g)||[]).length,1);
-assert(featuresPage.includes('详见本报告1.3.1'));
-assert.equal((featuresPage.match(/详见本报告1\.3\.2/g)||[]).length,1);
+assert(!featuresPage.includes('详见本报告'));
+assert(featuresPage.includes('合并范围外交易情况<span class="report-subhead-note">（不包括对手方为空）（1.2.1.1）</span>'));
 const memoCard=features2.cards[1];
-const memoDetail=features2.tables.find(t=>t.name.startsWith('1.2.3 ')).rows.slice(1);
+const memoDetail=features2.tables.find(t=>t.name.startsWith('1.2.1.2 ')).rows.slice(1);
 for(const [label,group] of memoCard.partyGroups){
  const detail=memoDetail.filter(r=>Boolean(String(r[5]??'').trim())===(label==='有交易对手方'));
  const cents=detail.reduce((sum,r)=>sum+Math.round(r[10]*100)+Math.round(r[11]*100),0);
  assert.equal(group.count,detail.length);
  assert.equal(Math.round(group.amount*1e8),cents);
- assert(emptyTransactionsPage.includes(label+'：'));
+ assert(emptyMemoPage.includes(label+'：'));
 }
 const memoNamedCount=new Set(memoDetail.map(r=>String(r[5]??'').trim()).filter(Boolean)).size;
 assert.equal(memoCard.partyGroups[0][1].parties,memoNamedCount);
-assert(emptyTransactionsPage.includes('有交易对手方：<strong class="report-nature-group-total">'+memoNamedCount+'家/'));
-assert(emptyTransactionsPage.includes('无交易对手方：<strong class="report-nature-group-total">0.00百万/0笔'));
+assert(emptyMemoPage.includes('有交易对手方：<strong class="report-nature-group-total">'+memoNamedCount+'家/'));
+assert(emptyMemoPage.includes('无交易对手方：<strong class="report-nature-group-total">0.00百万/0笔'));
 
 const largePages=v2WordPages.filter(page=>page.includes('id="report-large-internal"')||page.includes('id="report-large-external"'));
 assert.equal(largePages.length,1);
@@ -222,7 +236,7 @@ assert(outsidePage.indexOf('银行／基金／保险／理财／大学／社保�
 assert(/<tr class="report-total"><td colspan="11">非前20大合计（[^<]+<\/td>/.test(outsidePage));
 assert.equal((outsidePage.match(/<th>序号<\/th>/g)||[]).length,1);
 assert.equal((outsidePage.match(/<table\b/g)||[]).length,1);
-assert(outsidePage.includes('1.2.1 重点关注：合并范围外大额单笔交易明细'));
+assert(outsidePage.includes('1.2.1.1 重点关注：合并范围外大额单笔交易明细'));
 assert.equal(v2WordPages.filter(page=>page.includes('id="report-blank-memo"')).length,1);
 const sample=vm.runInContext(`(()=>{
  const E=AuditEngine, books=structuredClone(data), flow=books[E.KEYS.flow];
@@ -292,13 +306,12 @@ assert.deepEqual(blankTypes,[
 assert.deepEqual(Array.from(memoNameSummary,r=>r[0]),['样本甲','样本乙','对手方为空','前20大小计','非前20大合计','合计']);
 assert.deepEqual(Array.from(memoNameSummary[2]),['对手方为空',119,7,119/memoNameSummary.at(-1)[1],0,0,0,119]);
 assert.deepEqual(Array.from(memoNameSummary.at(-2)),['非前20大合计',25,5,25/memoNameSummary.at(-1)[1],0,0,0,25]);
-const naturePages=v2WordPages.filter(page=>page.includes('id="report-blank-memo"'));
-assert.equal(naturePages.length,1);
-for(const page of naturePages){
- assert(page.includes('<th rowspan="2">交易类型</th>')&&page.includes('<th rowspan="2">对手方名称</th>'));
+assert(emptyPartyPage.includes('<th rowspan="2">交易类型</th>'));
+assert(emptyMemoPage.includes('<th rowspan="2">对手方名称</th>'));
+for(const page of emptyTransactionsPages){
  assert(page.includes('<th colspan="3">流入</th><th colspan="3">流出</th>'));
  assert(page.includes('非前20大合计'));
- assert.equal((page.match(/<th>占比（%）<\/th>/g)||[]).length,4);
+ assert.equal((page.match(/<th>占比（%）<\/th>/g)||[]).length,2);
  assert(!page.includes('流水识别号')&&!page.includes('<th>本方账号</th>'));
 }
 const [blankFullTotal,memoFullTotal]=features2.tables.slice(-2).map(t=>t.top20Summary.rows.at(-1));
@@ -320,18 +333,20 @@ const concentrationRows=vm.runInContext(`(()=>{
   return row;
  });
  const m=AuditReportV2.compute(books,{from:'2025-01-01',to:'2025-12-31'});
- return AuditReportV2.workbook(m)['本期流入流出汇总'].rows;
+ const book=AuditReportV2.workbook(m);
+ return {flow:book['本期流入流出汇总'].rows,related:m.sections.find(s=>s.id==='related').tables[0].rows[0]};
 })()`,ctx);
-assert.deepEqual(Array.from(concentrationRows,r=>Array.from(r)),[
+assert.deepEqual(Array.from(concentrationRows.flow,r=>Array.from(r)),[
  ['流入',10,1,2,3,4],['流出',30,6,7,8,9]
 ]);
+assert.deepEqual(Array.from(concentrationRows.related.slice(2,8)),[2,1,2/6,7,1,7/16]);
 const concentrationPage=v2WordPages.findIndex(page=>page.includes('id="report-concentration"'));
 assert(v2WordPages[2].includes('同时剔除交易对手方为空的数据'));
 assert(v2WordPages[concentrationPage].includes('同时剔除交易对手方为空的数据'));
 assert(v2WordPages[concentrationPage].includes('1.3.1 合并范围内交易按被审计单位汇总'));
 assert(!v2WordPages[concentrationPage].includes('<figure')&&!v2WordHtml.includes('关联方资金流水集中度'));
-assert.equal(v2WordPages[concentrationPage+1],emptyTransactionsPage);
-assert(emptyTransactionsPage.includes('说明：交易类型来自项目组上传的银行资金流水原始记录。'));
+assert.equal(v2WordPages[concentrationPage+1],emptyPartyPage);
+assert(emptyPartyPage.includes('说明：交易类型来自项目组上传的银行资金流水原始记录。'));
 const thirdConcentration=v2WordPages[concentrationPage+2];
 assert(thirdConcentration.includes('1.3.3 第三方资金流水集中度分析'));
 assert(thirdConcentration.indexOf('第三方资金交易月度分析')<thirdConcentration.indexOf('<table'));
@@ -374,17 +389,40 @@ for(const t of directionModel.tables.slice(1)){
  const [sum,...rest]=t.rows;
  const details=rest.filter(r=>typeof r[0]==='number');
  assert(details.length>0&&details.every(r=>r[1]!=='【对手方为空】'&&r[3]==='第三方'));
- assert.equal(t.categoryBands.size,2);
+ assert(t.categoryBands.size===2||t.categoryBands.size===3);
  assert(rest.some(row=>String(row[0]).startsWith('银行／基金／保险／理财／大学／社保／公积金／金库（')));
  const ordered=[...details].sort((a,b)=>a[0]-b[0]);
  const metric=t.name.startsWith('流入')?5:8;
- assert(ordered.every((row,i)=>row[0]===i+1&&(!i||row[metric]<=ordered[i-1][metric])));
- const sub=rest.find(r=>r[1]==='前20小计'),other=rest.find(r=>r[1]==='其他');
+ assert(ordered.every((row,i)=>(!i||row[0]>ordered[i-1][0]&&row[metric]<=ordered[i-1][metric])));
+ const sub=rest.find(r=>r[1]==='清单小计'),other=rest.find(r=>r[1]==='其他');
  for(const [value,share] of [[5,7],[8,10],[11,13]]){
   assert(Math.abs(sum[value]-sub[value]-other[value])<1e-8);
   assert.equal(sum[share],sum[value]>0?1:0);
   assert(details.every(row=>Math.abs(row[share]-(sum[value]?row[value]/sum[value]:0))<1e-12));
  }
+}
+const replenished=vm.runInContext(`(()=>{
+ const K=AuditEngine.KEYS;
+ const books=Object.fromEntries(Object.entries(BASELINE).map(([name,t])=>[name,{headers:t.headers,rows:[]}]));
+ books[K.company].rows=[['本方']];
+ books[K.flow].rows=Array.from({length:30},(_,i)=>{
+  const row=Array(books[K.flow].headers.length).fill(null);
+  const name='顺位样本'+([1,3,20,24].includes(i)?'银行':'企业')+i;
+  Object.assign(row,{0:'本方',1:'001',3:name,5:'2025-12-31',6:'12:00:00',7:'CNY',8:(30-i)*1e6,10:i*1e6,15:'顺位-'+i});
+  return row;
+ });
+ return AuditReportV2.compute(books,{from:'2025-01-01',to:'2025-12-31'});
+})()`,ctx);
+for(const [i,direction] of ['流入','流出'].entries()){
+ const table=replenished.sections.find(s=>s.id==='counterparties').tables[i+1];
+ const details=table.rows.filter(r=>typeof r[0]==='number');
+ assert.equal(details.filter(r=>!r[1].includes('银行')).length,20);
+ assert.equal(details.filter(r=>r[1].includes('银行')).length,2);
+ assert(table.rows.some(r=>String(r[0]).startsWith('其他对手方（顺位补充）')));
+ assert(details.filter(r=>r[0]>20).every(r=>!r[1].includes('银行')));
+ const audit=ctx.AuditReportV2.workbook(replenished)[direction+'第三方全量排名明细'];
+ assert.deepEqual(Array.from(audit.rows.filter(r=>r[0]==='是'),r=>r[1]),Array.from(details,r=>r[0]).sort((a,b)=>a-b));
+ if(i===0)assert.deepEqual(Array.from(details.filter(r=>r[0]>20),r=>r[0]),[22,23]);
 }
 const splitModel=vm.runInContext(`(()=>{
  const K=AuditEngine.KEYS;
@@ -429,7 +467,14 @@ assert.equal(matchedRegistry.rows.find(r=>r[0]==='工商筛选样本公司')[mat
 const capitalCheck=matchedRegistry.rows.find(r=>r[0]==='工商筛选样本公司');
 assert.equal(capitalCheck[matchedRegistry.headers.indexOf('注册资本（折合人民币万元）')],20);
 assert.equal(capitalCheck[matchedRegistry.headers.indexOf('注册资本分组（百万）')],'0.1百万～<0.5百万');
-assert.deepEqual(Array.from(registryRanking.headers.slice(4,8)),['黑名单','经营天数','社保人数','注册资本（万元）']);
+assert.deepEqual(Array.from(registryRanking.headers.slice(-5)),['交易占比（%）','经营天数','社保人数','注册资本（万元）','说明']);
+assert.deepEqual(Array.from(registryRanking.rows.find(r=>r[0]===1).slice(-4,-1)),[213,5,20]);
+assert(!registryRanking.headers.includes('成立日期'));
+assert.deepEqual(Array.from(registryWorkbook[registryRanking.name].headers),Array.from(registryRanking.headers));
+for(const table of [complianceRanking,followRanking]){
+ assert.deepEqual(Array.from(table.headers.slice(-5)),['交易占比（%）','成立日期','社保人数','注册资本（万元）','说明']);
+ assert.equal(new Set(table.headers).size,table.headers.length);
+}
 assert.equal(registryRanking.rows.find(row=>row[0]===1)[registryRanking.headers.indexOf('黑名单')],'否');
 const [thirdIn,thirdOut]=splitSection('counterparties').tables.slice(1);
 assert.deepEqual(matchedNames(thirdIn),['工商筛选样本公司','合规筛选样本公司','仅案号实缴样本公司']);
@@ -496,21 +541,20 @@ assert(!filterRow('compliance-checks').includes('经营天数'));
 assert(filterRow('registry').includes('经营天数'));
 assert(!filterRow('registry').includes('黑名单＝是'));
 const reportTables=ctx.AuditReportV2.workbook(report2);
-for(const [id,include,exclude,subject] of [
+for(const [id,include,exclude] of [
  ['compliance-checks',['黑名单','失信被执行人','行政处罚数量','经营天数','所属行业','社保人数','注册资本（万元）'],['实缴资本','诉讼案件数量']],
- ['registry',['黑名单','经营天数','社保人数','注册资本（万元）'],['所属行业','失信被执行人','行政处罚数量','实缴资本','诉讼案件数量']],
+ ['registry',['黑名单','经营天数','社保人数','注册资本（万元）'],['成立日期','所属行业','失信被执行人','行政处罚数量','实缴资本','诉讼案件数量']],
  ['people',['个人类型'],['黑名单','经营天数','收支重合','未识别客商关系']],
- ['follow',['收支重合','黑名单','成立日期','社保人数','注册资本（万元）'],['未识别客商关系','个人类型','经营天数'],'收支重合'],
- ['follow',['未识别客商关系','黑名单','成立日期','社保人数','注册资本（万元）'],['收支重合','个人类型','经营天数'],'未识别客商关系']
+ ['follow',['收支重合','未识别客商关系','黑名单','成立日期','社保人数','注册资本（万元）'],['个人类型','经营天数']]
 ]){
- const section=report2.sections.find(s=>s.id===id),t=subject?section.tables.find(t=>t.name===subject+'前20大对手方'):section.tables.at(-1);
+ const section=report2.sections.find(s=>s.id===id),t=section.tables.at(-1);
  const full=t.rows[0],subtotal=t.rows.at(-2),remaining=t.rows.at(-1);
  const details=t.rows.filter(row=>typeof row[0]==='number').sort((a,b)=>a[0]-b[0]);
- assert(details.length<=(id==='registry'?60:20));
+ assert(details.length<=(id==='registry'?60:id==='follow'?40:20));
  assert.equal(new Set(details.map(r=>r[1])).size,details.length);
  assert.deepEqual(Array.from(details,r=>r[0]),Array.from({length:details.length},(_,i)=>i+1));
  assert.equal(full[1],'本类别合计');
- assert.equal(subtotal[1],id==='registry'?'入选小计':'前20小计');
+ assert.equal(subtotal[1],['registry','follow'].includes(id)?'入选小计':'前20小计');
  assert.equal(remaining[1],'其他');
  assert.equal(t.categoryBands.size,2);
  assert(t.rows.some(row=>String(row[0]).startsWith('银行／基金／保险／理财／大学／社保／公积金／金库（')));
@@ -524,7 +568,7 @@ for(const [id,include,exclude,subject] of [
  assert(details.every((row,i)=>i===0||row[amount]<=details[i-1][amount]));
  for(const h of include)assert(t.headers.includes(h));
  for(const h of exclude)assert(!t.headers.includes(h));
- assert(v2WordHtml.includes('<h4 class="report-section-rank-title">'+(subject||section.title.replace(/^2\.3\.\d+\s+/,''))+'<span class="report-subhead-note">（符合上述筛选条件的前20大交易对手方）</span></h4>'));
+ assert(v2WordHtml.includes('<h4 class="report-section-rank-title">'+section.title.replace(/^2\.3\.\d+\s+/,'').replace('（收支重合和未识别客商关系）','')+'<span class="report-subhead-note">（符合上述筛选条件的前20大交易对手方）</span></h4>'));
  assert(reportTables[t.name]);
 }
 
@@ -626,7 +670,7 @@ for(const id of ['compliance-checks','registry','people','follow']){
  if(detailIndex!==overviewIndex)assert(!v2WordPages[overviewIndex].includes('report-section-rank-table'));
  assert(v2WordPages[detailIndex].includes('id="report-'+id+'-detail"'));
  assert(v2WordPages[detailIndex].includes('report-section-rank-table'));
- if(id==='follow')assert(v2WordPages[detailIndex+1].includes('id="report-follow-detail-2"'));
+ if(id==='follow')assert(!v2WordHtml.includes('id="report-follow-detail-2"'));
 }
 
 for(const html of [v2WordHtml,v2Preview]){
@@ -648,10 +692,14 @@ for(const html of [v2WordHtml,v2Preview]){
 
 assert(!featuresPage.includes('资金流水中摘要信息为空的交易'));
 assert(!featuresPage.includes('资金流水中交易对手方信息为空的交易'));
-const blankChart=featuresPage.slice(featuresPage.indexOf('<figcaption class="report-large-chart-title">交易对手方信息为空<span class="report-subhead-note">（1.3.2）</span></figcaption>'));
-assert(blankChart.indexOf('</table>')<blankChart.indexOf('详见本报告1.3.2'));
 assert(!v2WordHtml.includes('id="report-large-internal"'));
 assert(v2WordPages.indexOf(outsidePage)===v2WordPages.indexOf(featuresPage)+1);
+assert.equal(v2WordPages.indexOf(emptyMemoPage),v2WordPages.indexOf(outsidePage)+1);
+assert(v2WordPages.indexOf(emptyMemoPage)<concentrationPage);
+const toc=v2WordPages[2];
+assert(toc.includes('href="#report-large-external">1.2.1.1 重点关注'));
+assert(toc.includes('href="#report-blank-memo">1.2.1.2 摘要信息为空的交易分析'));
+assert(toc.includes('href="#report-blank-party">1.3.2 交易对手方信息为空的交易分析'));
 
 const concentrationOverviewPage=v2WordPages[concentrationPage];
 assert(concentrationOverviewPage.indexOf('report-concentration-overview')<concentrationOverviewPage.indexOf('id="report-large-entity"'));
@@ -739,6 +787,35 @@ for(const table of rankedThird){
  assert.equal(total[8],6);
  assert.equal(total[11],5253);
 }
+const pairedCategorySummaries=pairedRankings.sections.find(s=>s.id==='counterparties').categorySummaries;
+for(const [i,table] of pairedCategorySummaries.entries()){
+ const thirdParty=table.rows.filter(r=>r[0]==='第三方');
+ const rankedTotals=rankedThird[i].rows[0];
+ assert.deepEqual(Array.from(thirdParty.at(-1).slice(1)),['小计',rankedTotals[i?8:5],rankedTotals[i?9:6],1]);
+ assert.equal(thirdParty.find(r=>r[1]==='非客商')[2],rankedTotals[i?8:5]);
+}
+const pairedConcentration=pairedRankings.sections.find(s=>s.id==='concentration');
+const [pairedIn,pairedOut]=pairedConcentration.flowOverview.rows;
+assert.deepEqual(Array.from(pairedIn),['流入',6447,0,900,0,5547]);
+assert.deepEqual(Array.from(pairedOut),['流出',1006,0,800,0,206]);
+for(const row of [pairedIn,pairedOut])assert.equal(row[1],row.slice(2).reduce((n,v)=>n+v,0));
+const rankedFlowDetails=pairedConcentration.tables.find(t=>t.name==='集中度排名明细').rows;
+assert(rankedFlowDetails.some(r=>r[2]==='仅一家被审计单位关联的企业'&&r[4]==='关联方'));
+assert(rankedFlowDetails.some(r=>r[2]==='仅一家被审计单位关联的企业'&&r[4]==='第三方'));
+assert.equal(rankedFlowDetails.filter(r=>r[2]==='本期只与非关联本方发生交易的企业'&&r[4]==='第三方').length,2);
+const monthTotals=pairedConcentration.trend.rows.reduce((sum,r)=>[sum[0]+r[1]+r[3]-r[5]+r[7],sum[1]+r[2]+r[4]-r[6]+r[8]],[0,0]);
+assert.deepEqual(Array.from(monthTotals),[pairedIn[5],pairedOut[5]]);
+const pairedAudit=ctx.AuditReportV2.workbook(pairedRankings);
+const ledger=pairedAudit['本期流水归类明细'];
+const relatedFlowAudit=pairedAudit['1.3关联方流水清单'];
+assert.deepEqual(Array.from(relatedFlowAudit.rows,row=>[row[2],row[9],...row.slice(12)]),[
+ ['本方甲','是',900e6,800e6]
+]);
+const relatedNameAudit=pairedAudit['1.3关联方对手方汇总'];
+assert.deepEqual(Array.from(relatedNameAudit.rows[0].slice(2)),[900e6,800e6,1,900e6,800e6,1,300e6,200e6,1]);
+const natureIndex=ledger.headers.indexOf('1.3交易性质');
+assert.deepEqual(Array.from(ledger.rows.filter(row=>row[4]==='仅一家被审计单位关联的企业'),row=>row[natureIndex]),['关联方','第三方']);
+assert(ledger.rows.filter(row=>row[4]==='本期只与非关联本方发生交易的企业').every(row=>row[natureIndex]==='第三方'));
 const unionRank=pairedRankings.sections.find(s=>s.id==='registry').tables.at(-1);
 const unionNames=matchedNames(unionRank);
 assert.equal(unionNames.length,58);
@@ -777,3 +854,55 @@ const currencyRegistry=capitalCurrencyModel.sections.find(s=>s.id==='registry');
 assert.deepEqual(Array.from(currencyRegistry.charts.find(c=>c.name.startsWith('注册资本区间')).rows,r=>r[1]),[1,1,0,0]);
 assert.equal(currencyRegistry.overviewMetrics.capital[0],1);
 console.log('PASS: capital defaults to CNY only when its currency is blank, and classification, screening, and workbook agree');
+
+const auditBook=ctx.AuditReportV2.workbook(report2);
+assert.equal(Object.keys(auditBook)[0],'核验表目录');
+assert.equal(auditBook['核验表目录'].rows.length,Object.keys(auditBook).length-1);
+for(const [summaryName,detailName] of [
+ ['1.1.2 账户期末余额分析','按账户余额分析明细'],
+ ['1.1.2 账户交易额分析','按账户交易额分析明细']
+]){
+ const detail=auditBook[detailName];
+ const summary=auditBook[summaryName];
+ assert(detail.rows.length>0&&summary);
+ const rowKeys=['前五大','第6–10大','第11–20大','非前20大'];
+ const grouped=rowKeys.map(key=>detail.rows.filter(row=>row[1]===key));
+ summary.rows.slice(1).forEach((row,i)=>{
+  assert.equal(row[2],grouped[i].reduce((n,r)=>n+r[5],0));
+  assert(Math.abs(row[1]*1e6-grouped[i].reduce((n,r)=>n+r[4],0))<1e-4);
+ });
+}
+const traceRows=new Map(auditBook['本期流水归类明细'].rows.map(row=>[row[0],row]));
+for(const row of auditBook['按账户余额分析明细'].rows){
+ const source=traceRows.get(row[7]);
+ assert(source);
+ assert.equal(source[1],row[8]);
+ assert.equal(source[2],row[2]);
+ assert.equal(source[3],row[3]);
+}
+assert(auditBook['工商指标分组及筛选明细'].rows.length>0);
+assert(auditBook['收支重合分档明细'].rows.length>=auditBook['收支重合明细'].rows.length);
+console.log('PASS: audit workbook catalogs every sheet and account ranking bands reconcile to the detailed source rows');
+
+const outsideInput=auditBook['范围外取数及逐笔分档'];
+const outsideCalc=auditBook['范围外各区间占比计算'];
+const outsideReport=auditBook['合并范围外交易情况（不包括对手方为空）金额分档'];
+const eligibleOutside=outsideInput.rows.filter(row=>row[7]==='是');
+assert(eligibleOutside.length>0&&eligibleOutside.length<outsideInput.rows.length);
+const sumCents=(items,column)=>items.reduce((n,row)=>n+Math.round(row[column]*100),0);
+const outsideDenominator=sumCents(eligibleOutside,13)/100;
+const outsideBands=outsideCalc.rows.slice(0,-1);
+for(const [i,row] of outsideBands.entries()){
+ const transactions=eligibleOutside.filter(item=>item[15]===row[0]);
+ const numerator=sumCents(transactions,13)/100;
+ assert.equal(row[1],transactions.length);
+ assert.equal(row[4],numerator);
+ assert.equal(row[5],outsideDenominator);
+ assert.equal(row[6],outsideReport.rows[i][1]);
+ assert(Math.abs(row[7]-outsideReport.rows[i][3])<1e-10);
+ assert.equal(row[8].toFixed(2),outsideReport.rows[i][3].toFixed(2));
+}
+const outsideTotal=outsideCalc.rows.at(-1);
+assert(Math.abs(outsideTotal[7]-100)<1e-10);
+assert.equal(outsideTotal[9],Number((outsideTotal[8]-100).toFixed(2)));
+console.log('PASS: outside-scope workbook traces exclusions, bands, raw amounts, percentages and display rounding');

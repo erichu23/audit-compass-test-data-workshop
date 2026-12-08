@@ -94,36 +94,61 @@ const focusIds=new Set(['compliance-checks','registry','people','follow']);
 const focusSections=model=>model.sections.filter(section=>focusIds.has(section.id));
 assert.deepEqual(focusSections(splitModel),focusSections(eligibleModel));
 const split=splitModel.sections.find(s=>s.id==='follow');
-const overlapTop=split.tables.find(t=>t.name==='收支重合前20大对手方');
-const unknownTop=split.tables.find(t=>t.name==='未识别客商关系前20大对手方');
-const turnoverIndex=unknownTop.headers.indexOf('交易总额（百万）');
-assert.equal(overlapTop.rows.find(r=>r[1]==='部分匹配企业')[turnoverIndex],41.2);
-assert.equal(unknownTop.rows.find(r=>r[1]==='部分匹配企业')[turnoverIndex],1.2);
-assert(!overlapTop.rows.some(r=>r[1]==='单向付款企业'));
-assert(unknownTop.rows.some(r=>r[1]==='单向付款企业'));
-for(const top of [overlapTop,unknownTop]){
- assert(top.rows.some(r=>r[0]==='银行／基金／保险／理财／大学／社保／公积金／金库（1个）'&&r[turnoverIndex]===14));
- assert(top.rows.some(r=>r[1]==='示例保险公司'));
- assert(!top.rows.some(r=>['乙','【对手方为空】'].includes(r[1])));
-}
+const union=split.tables.find(t=>t.focusRanking);
+assert.equal(split.tables.filter(t=>t.focusRanking).length,1);
+const turnoverIndex=union.headers.indexOf('交易总额（百万）');
+const partialRow=union.rows.find(r=>r[1]==='部分匹配企业');
+assert.equal(partialRow[turnoverIndex],41.2);
+assert.equal(partialRow[union.headers.indexOf('收支重合')],'是');
+assert.equal(partialRow[union.headers.indexOf('未识别客商关系')],'未识别');
+const oneWay=union.rows.find(r=>r[1]==='单向付款企业');
+assert.equal(oneWay[union.headers.indexOf('收支重合')],'');
+assert.equal(oneWay[union.headers.indexOf('未识别客商关系')],'未识别');
+assert(union.rows.some(r=>r[0]==='银行／基金／保险／理财／大学／社保／公积金／金库（1个）'&&r[turnoverIndex]===14));
+assert(union.rows.some(r=>r[1]==='示例保险公司'));
+assert(!union.rows.some(r=>['乙','【对手方为空】'].includes(r[1])));
 const workbook=AuditReportV2.workbook(splitModel);
-assert(workbook[overlapTop.name]&&workbook[unknownTop.name]);
-assert.notEqual(split.overviewHighlights[1].name,'示例保险公司');
-assert.equal(split.overviewHighlights[1].measure,9.0002);
-assert.equal(split.overviewHighlights[0].name,'阿尔贝托·陈');
-assert.equal(split.overviewHighlights[0].measure,2/3);
+assert(workbook[union.name]);
+assert.equal(split.overviewHighlights[1].name,'示例保险公司');
+assert.equal(split.overviewHighlights[1].measure,14);
+assert.equal(split.overviewHighlights[0].name,'示例保险公司');
+assert.equal(split.overviewHighlights[0].measure,.75);
 assert(split.tables[0].rows[0].at(-1).includes('75.00%，示例保险公司'));
 const onlyInstitutions=AuditReportV2.compute(d,{...splitSettings,criteria:{...splitSettings.criteria,overlapPercent:70}});
 const institutionOverlap=onlyInstitutions.sections.find(s=>s.id==='follow');
-assert.equal(institutionOverlap.overviewHighlights[0],null);
+assert.equal(institutionOverlap.overviewHighlights[0].name,'示例保险公司');
 assert.equal(institutionOverlap.overviewMetrics[0][0],1);
 assert(split.tables[0].rows[1].at(-1).includes('示例保险公司交易总额最高'));
-assert.equal(unknownTop.rows.find(r=>r[1]==='示例保险公司')[0],1);
 for(const label of ['理财','社保','公积金'])personalFlow('甲','示例'+label,50000000,50000000);
 const allKeywords=AuditReportV2.compute(d,splitSettings);
 const personalGroup=allKeywords.sections.find(s=>s.id==='people');
 assert.equal(personalGroup.overview[0],5); // two named people and three classified institutions
-assert.equal(personalGroup.overviewHighlight.name,'阿尔贝托·陈');
+assert(['示例理财','示例社保','示例公积金'].includes(personalGroup.overviewHighlight.name));
+assert.equal(personalGroup.overviewHighlight.measure,100);
 const features=allKeywords.sections.find(s=>s.id==='features');
 assert(features.externalTop20.table.rows.some(r=>String(r[0]).startsWith('银行／基金／保险／理财／大学／社保／公积金／金库（4笔）')));
-console.log('PASS: 2.3.4 ranks the two populations independently, omits internal/empty names, and groups insurers with institutions');
+console.log('PASS: 2.3.4 merges the two ranking populations, omits internal/empty names, and groups insurers with institutions');
+
+const unionData=Object.fromEntries(Object.entries(BASELINE).map(([name,t])=>[name,{headers:t.headers,rows:[]}]));
+unionData[K.company].rows=[['甲']];
+function addRankingParty(name,inflow,outflow,knownCustomer){
+ if(knownCustomer)unionData[K.customer].rows.push(['甲',null,name]);
+ const row=Array(unionData[K.flow].headers.length).fill(null);
+ Object.assign(row,{0:'甲',1:'001',3:name,5:'2025-01-01',6:'12:00:00',7:'CNY',8:inflow,10:outflow});
+ unionData[K.flow].rows.push(row);
+}
+addRankingParty('两项共同命中企业',900000,900000,false);
+for(let i=0;i<21;i++){
+ addRankingParty('收支样本企业'+i,100000-i*1000,100000-i*1000,true);
+ addRankingParty('未识别样本企业'+i,200000-i*1000,0,false);
+}
+const unionOnly=AuditReportV2.compute(unionData,{...settings,criteria:{overlapPercent:20,overlapAmount:0,unknownAmount:0}})
+ .sections.find(s=>s.id==='follow').tables.find(t=>t.focusRanking);
+const listedNames=unionOnly.rows.filter(row=>typeof row[0]==='number').map(row=>row[1]);
+assert.equal(listedNames.length,39);
+assert.equal(new Set(listedNames).size,39);
+assert(listedNames.includes('两项共同命中企业'));
+for(const prefix of ['收支样本企业','未识别样本企业']){
+ assert(listedNames.includes(prefix+'18'));
+ assert(!listedNames.includes(prefix+'19'));
+}
